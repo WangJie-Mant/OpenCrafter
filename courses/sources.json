@@ -1,0 +1,22 @@
+[
+  {
+    "id": "redis",
+    "repository": "build-your-own-redis",
+    "revision": "7d715ab7545cfa7b9d294fe769625407e4f5a50e",
+    "tester": "redis-tester",
+    "testerRevision": "e7c10128f10c053a3d1c59bb6f6d137f0fc3a808",
+    "port": 6379,
+    "trackDependencies": {
+      "optimistic-locking": ["transactions"],
+      "geospatial": ["sorted-sets"]
+    }
+  },
+  {
+    "id": "http-server",
+    "repository": "build-your-own-http-server",
+    "revision": "058db61117a978b52de170b0bb4a803f511325e3",
+    "tester": "http-server-tester",
+    "testerRevision": "c071f344acb9b877b0edf7d3cf49d181f47de805",
+    "port": 4221
+  }
+]

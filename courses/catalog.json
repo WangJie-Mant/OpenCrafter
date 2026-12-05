@@ -1,0 +1,842 @@
+[
+  {
+    "id": "redis",
+    "repository": "build-your-own-redis",
+    "revision": "7d715ab7545cfa7b9d294fe769625407e4f5a50e",
+    "tester": "redis-tester",
+    "testerRevision": "e7c10128f10c053a3d1c59bb6f6d137f0fc3a808",
+    "port": 6379,
+    "title": "Build your own Redis",
+    "shortName": "Redis",
+    "languages": [
+      { "id": "go", "title": "Go", "extension": "go", "entry": "app/main.go" },
+      {
+        "id": "python",
+        "title": "Python",
+        "extension": "py",
+        "entry": "app/main.py"
+      },
+      {
+        "id": "javascript",
+        "title": "JavaScript",
+        "extension": "js",
+        "entry": "app/main.js"
+      }
+    ],
+    "tracks": [
+      {
+        "id": "base",
+        "title": "Base stages",
+        "prerequisites": [],
+        "stages": [
+          {
+            "slug": "jm1",
+            "title": "Bind to a port",
+            "file": "base-01-jm1.md"
+          },
+          {
+            "slug": "rg2",
+            "title": "Respond to PING",
+            "file": "base-02-rg2.md"
+          },
+          {
+            "slug": "wy1",
+            "title": "Respond to multiple PINGs",
+            "file": "base-03-wy1.md"
+          },
+          {
+            "slug": "zu2",
+            "title": "Handle concurrent clients",
+            "file": "base-04-zu2.md"
+          },
+          {
+            "slug": "qq0",
+            "title": "Implement the ECHO command",
+            "file": "base-05-qq0.md"
+          },
+          {
+            "slug": "la7",
+            "title": "Implement the SET & GET commands",
+            "file": "base-06-la7.md"
+          },
+          { "slug": "yz1", "title": "Expiry", "file": "base-07-yz1.md" }
+        ]
+      },
+      {
+        "id": "lists",
+        "title": "Lists",
+        "prerequisites": ["base"],
+        "stages": [
+          {
+            "slug": "mh6",
+            "title": "Create a list",
+            "file": "lists-01-mh6.md"
+          },
+          {
+            "slug": "tn7",
+            "title": "Append an element",
+            "file": "lists-02-tn7.md"
+          },
+          {
+            "slug": "lx4",
+            "title": "Append multiple elements",
+            "file": "lists-03-lx4.md"
+          },
+          {
+            "slug": "sf6",
+            "title": "List elements (positive indexes)",
+            "file": "lists-04-sf6.md"
+          },
+          {
+            "slug": "ri1",
+            "title": "List elements (negative indexes)",
+            "file": "lists-05-ri1.md"
+          },
+          {
+            "slug": "gu5",
+            "title": "Prepend elements",
+            "file": "lists-06-gu5.md"
+          },
+          {
+            "slug": "fv6",
+            "title": "Query list length",
+            "file": "lists-07-fv6.md"
+          },
+          {
+            "slug": "ef1",
+            "title": "Remove an element",
+            "file": "lists-08-ef1.md"
+          },
+          {
+            "slug": "jp1",
+            "title": "Remove multiple elements",
+            "file": "lists-09-jp1.md"
+          },
+          {
+            "slug": "ec3",
+            "title": "Blocking retrieval",
+            "file": "lists-10-ec3.md"
+          },
+          {
+            "slug": "xj7",
+            "title": "Blocking retrieval with timeout",
+            "file": "lists-11-xj7.md"
+          }
+        ]
+      },
+      {
+        "id": "streams",
+        "title": "Streams",
+        "prerequisites": ["base"],
+        "stages": [
+          {
+            "slug": "cc3",
+            "title": "The TYPE command",
+            "file": "streams-01-cc3.md"
+          },
+          {
+            "slug": "cf6",
+            "title": "Create a stream",
+            "file": "streams-02-cf6.md"
+          },
+          {
+            "slug": "hq8",
+            "title": "Validating entry IDs",
+            "file": "streams-03-hq8.md"
+          },
+          {
+            "slug": "yh3",
+            "title": "Partially auto-generated IDs",
+            "file": "streams-04-yh3.md"
+          },
+          {
+            "slug": "xu6",
+            "title": "Fully auto-generated IDs",
+            "file": "streams-05-xu6.md"
+          },
+          {
+            "slug": "zx1",
+            "title": "Query entries from stream",
+            "file": "streams-06-zx1.md"
+          },
+          {
+            "slug": "yp1",
+            "title": "Query with -",
+            "file": "streams-07-yp1.md"
+          },
+          {
+            "slug": "fs1",
+            "title": "Query with +",
+            "file": "streams-08-fs1.md"
+          },
+          {
+            "slug": "um0",
+            "title": "Query single stream using XREAD",
+            "file": "streams-09-um0.md"
+          },
+          {
+            "slug": "ru9",
+            "title": "Query multiple streams using XREAD",
+            "file": "streams-10-ru9.md"
+          },
+          {
+            "slug": "bs1",
+            "title": "Blocking reads",
+            "file": "streams-11-bs1.md"
+          },
+          {
+            "slug": "hw1",
+            "title": "Blocking reads without timeout",
+            "file": "streams-12-hw1.md"
+          },
+          {
+            "slug": "xu1",
+            "title": "Blocking reads using $",
+            "file": "streams-13-xu1.md"
+          }
+        ]
+      },
+      {
+        "id": "transactions",
+        "title": "Transactions",
+        "prerequisites": ["base"],
+        "stages": [
+          {
+            "slug": "si4",
+            "title": "The INCR command (1/3)",
+            "file": "transactions-01-si4.md"
+          },
+          {
+            "slug": "lz8",
+            "title": "The INCR command (2/3)",
+            "file": "transactions-02-lz8.md"
+          },
+          {
+            "slug": "mk1",
+            "title": "The INCR command (3/3)",
+            "file": "transactions-03-mk1.md"
+          },
+          {
+            "slug": "pn0",
+            "title": "The MULTI command",
+            "file": "transactions-04-pn0.md"
+          },
+          {
+            "slug": "lo4",
+            "title": "The EXEC command",
+            "file": "transactions-05-lo4.md"
+          },
+          {
+            "slug": "we1",
+            "title": "Empty transaction",
+            "file": "transactions-06-we1.md"
+          },
+          {
+            "slug": "rs9",
+            "title": "Queueing commands",
+            "file": "transactions-07-rs9.md"
+          },
+          {
+            "slug": "fy6",
+            "title": "Executing a transaction",
+            "file": "transactions-08-fy6.md"
+          },
+          {
+            "slug": "rl9",
+            "title": "The DISCARD command",
+            "file": "transactions-09-rl9.md"
+          },
+          {
+            "slug": "sg9",
+            "title": "Failures within transactions",
+            "file": "transactions-10-sg9.md"
+          },
+          {
+            "slug": "jf8",
+            "title": "Multiple transactions",
+            "file": "transactions-11-jf8.md"
+          }
+        ]
+      },
+      {
+        "id": "optimistic-locking",
+        "title": "Optimistic Locking",
+        "prerequisites": ["base", "transactions"],
+        "stages": [
+          {
+            "slug": "jb7",
+            "title": "The WATCH command",
+            "file": "optimistic-locking-01-jb7.md"
+          },
+          {
+            "slug": "jq9",
+            "title": "WATCH inside transaction",
+            "file": "optimistic-locking-02-jq9.md"
+          },
+          {
+            "slug": "mh8",
+            "title": "Tracking key modifications",
+            "file": "optimistic-locking-03-mh8.md"
+          },
+          {
+            "slug": "fp0",
+            "title": "Watching multiple keys",
+            "file": "optimistic-locking-04-fp0.md"
+          },
+          {
+            "slug": "uo9",
+            "title": "Watching missing keys",
+            "file": "optimistic-locking-05-uo9.md"
+          },
+          {
+            "slug": "bn1",
+            "title": "The UNWATCH command",
+            "file": "optimistic-locking-06-bn1.md"
+          },
+          {
+            "slug": "fn4",
+            "title": "Unwatch on EXEC",
+            "file": "optimistic-locking-07-fn4.md"
+          },
+          {
+            "slug": "hq1",
+            "title": "Unwatch on DISCARD",
+            "file": "optimistic-locking-08-hq1.md"
+          }
+        ]
+      },
+      {
+        "id": "replication",
+        "title": "Replication",
+        "prerequisites": ["base"],
+        "stages": [
+          {
+            "slug": "bw1",
+            "title": "Configure listening port",
+            "file": "replication-01-bw1.md"
+          },
+          {
+            "slug": "ye5",
+            "title": "The INFO command",
+            "file": "replication-02-ye5.md"
+          },
+          {
+            "slug": "hc6",
+            "title": "The INFO command on a replica",
+            "file": "replication-03-hc6.md"
+          },
+          {
+            "slug": "xc1",
+            "title": "Initial replication ID and offset",
+            "file": "replication-04-xc1.md"
+          },
+          {
+            "slug": "gl7",
+            "title": "Send handshake (1/3)",
+            "file": "replication-05-gl7.md"
+          },
+          {
+            "slug": "eh4",
+            "title": "Send handshake (2/3)",
+            "file": "replication-06-eh4.md"
+          },
+          {
+            "slug": "ju6",
+            "title": "Send handshake (3/3)",
+            "file": "replication-07-ju6.md"
+          },
+          {
+            "slug": "fj0",
+            "title": "Receive handshake (1/2)",
+            "file": "replication-08-fj0.md"
+          },
+          {
+            "slug": "vm3",
+            "title": "Receive handshake (2/2)",
+            "file": "replication-09-vm3.md"
+          },
+          {
+            "slug": "cf8",
+            "title": "Empty RDB transfer",
+            "file": "replication-10-cf8.md"
+          },
+          {
+            "slug": "zn8",
+            "title": "Single-replica propagation",
+            "file": "replication-11-zn8.md"
+          },
+          {
+            "slug": "hd5",
+            "title": "Multi-replica propagation",
+            "file": "replication-12-hd5.md"
+          },
+          {
+            "slug": "yg4",
+            "title": "Command processing",
+            "file": "replication-13-yg4.md"
+          },
+          {
+            "slug": "xv6",
+            "title": "ACKs with no commands",
+            "file": "replication-14-xv6.md"
+          },
+          {
+            "slug": "yd3",
+            "title": "ACKs with commands",
+            "file": "replication-15-yd3.md"
+          },
+          {
+            "slug": "my8",
+            "title": "WAIT with no replicas",
+            "file": "replication-16-my8.md"
+          },
+          {
+            "slug": "tu8",
+            "title": "WAIT with no commands",
+            "file": "replication-17-tu8.md"
+          },
+          {
+            "slug": "na2",
+            "title": "WAIT with multiple commands",
+            "file": "replication-18-na2.md"
+          }
+        ]
+      },
+      {
+        "id": "persistence-rdb",
+        "title": "RDB Persistence",
+        "prerequisites": ["base"],
+        "stages": [
+          {
+            "slug": "zg5",
+            "title": "RDB file config",
+            "file": "persistence-rdb-01-zg5.md"
+          },
+          {
+            "slug": "jz6",
+            "title": "Read a key",
+            "file": "persistence-rdb-02-jz6.md"
+          },
+          {
+            "slug": "gc6",
+            "title": "Read a string value",
+            "file": "persistence-rdb-03-gc6.md"
+          },
+          {
+            "slug": "jw4",
+            "title": "Read multiple keys",
+            "file": "persistence-rdb-04-jw4.md"
+          },
+          {
+            "slug": "dq3",
+            "title": "Read multiple string values",
+            "file": "persistence-rdb-05-dq3.md"
+          },
+          {
+            "slug": "sm4",
+            "title": "Read value with expiry",
+            "file": "persistence-rdb-06-sm4.md"
+          }
+        ]
+      },
+      {
+        "id": "persistence-aof",
+        "title": "AOF Persistence",
+        "prerequisites": ["base"],
+        "stages": [
+          {
+            "slug": "uj3",
+            "title": "Default AOF options",
+            "file": "aof-01-uj3.md"
+          },
+          {
+            "slug": "vd9",
+            "title": "AOF options from flags",
+            "file": "aof-02-vd9.md"
+          },
+          {
+            "slug": "fm0",
+            "title": "Create append-only directory",
+            "file": "aof-03-fm0.md"
+          },
+          {
+            "slug": "dw4",
+            "title": "Create append-only file",
+            "file": "aof-04-dw4.md"
+          },
+          {
+            "slug": "pb9",
+            "title": "Create manifest file",
+            "file": "aof-05-pb9.md"
+          },
+          {
+            "slug": "dc8",
+            "title": "Write a single command",
+            "file": "aof-06-dc8.md"
+          },
+          {
+            "slug": "fi1",
+            "title": "Write multiple commands",
+            "file": "aof-07-fi1.md"
+          },
+          {
+            "slug": "ep6",
+            "title": "Filter write commands",
+            "file": "aof-08-ep6.md"
+          },
+          {
+            "slug": "xz2",
+            "title": "Replay a single command",
+            "file": "aof-09-xz2.md"
+          },
+          {
+            "slug": "kn2",
+            "title": "Replay multiple commands",
+            "file": "aof-10-kn2.md"
+          }
+        ]
+      },
+      {
+        "id": "pub-sub",
+        "title": "Pub/Sub",
+        "prerequisites": ["base"],
+        "stages": [
+          {
+            "slug": "mx3",
+            "title": "Subscribe to a channel",
+            "file": "pub-sub-01-mx3.md"
+          },
+          {
+            "slug": "zc8",
+            "title": "Subscribe to multiple channels",
+            "file": "pub-sub-02-zc8.md"
+          },
+          {
+            "slug": "aw8",
+            "title": "Enter subscribed mode",
+            "file": "pub-sub-03-aw8.md"
+          },
+          {
+            "slug": "lf1",
+            "title": "PING in subscribed mode",
+            "file": "pub-sub-04-lf1.md"
+          },
+          {
+            "slug": "hf2",
+            "title": "Publish a message",
+            "file": "pub-sub-05-hf2.md"
+          },
+          {
+            "slug": "dn4",
+            "title": "Deliver messages",
+            "file": "pub-sub-06-dn4.md"
+          },
+          { "slug": "ze9", "title": "Unsubscribe", "file": "pub-sub-07-ze9.md" }
+        ]
+      },
+      {
+        "id": "sorted-sets",
+        "title": "Sorted Sets",
+        "prerequisites": ["base"],
+        "stages": [
+          {
+            "slug": "ct1",
+            "title": "Create a sorted set",
+            "file": "sorted-sets-01-ct1.md"
+          },
+          {
+            "slug": "hf1",
+            "title": "Add members",
+            "file": "sorted-sets-02-hf1.md"
+          },
+          {
+            "slug": "lg6",
+            "title": "Retrieve member rank",
+            "file": "sorted-sets-03-lg6.md"
+          },
+          {
+            "slug": "ic1",
+            "title": "List sorted set members",
+            "file": "sorted-sets-04-ic1.md"
+          },
+          {
+            "slug": "bj4",
+            "title": "ZRANGE with negative indexes",
+            "file": "sorted-sets-05-bj4.md"
+          },
+          {
+            "slug": "kn4",
+            "title": "Count sorted set members",
+            "file": "sorted-sets-06-kn4.md"
+          },
+          {
+            "slug": "gd7",
+            "title": "Retrieve member score",
+            "file": "sorted-sets-07-gd7.md"
+          },
+          {
+            "slug": "sq7",
+            "title": "Remove a member",
+            "file": "sorted-sets-08-sq7.md"
+          }
+        ]
+      },
+      {
+        "id": "bitmaps",
+        "title": "Bitmaps",
+        "prerequisites": ["base"],
+        "stages": [
+          {
+            "slug": "bq9",
+            "title": "Create a bitmap",
+            "file": "bitmaps-01-bq9.md"
+          },
+          {
+            "slug": "qj1",
+            "title": "Retrieve a bit",
+            "file": "bitmaps-02-qj1.md"
+          },
+          {
+            "slug": "yj2",
+            "title": "Read a string as bits",
+            "file": "bitmaps-03-yj2.md"
+          },
+          {
+            "slug": "pk5",
+            "title": "Read bits as a string",
+            "file": "bitmaps-04-pk5.md"
+          },
+          {
+            "slug": "yf6",
+            "title": "Grow a bitmap",
+            "file": "bitmaps-05-yf6.md"
+          },
+          {
+            "slug": "nx3",
+            "title": "Count set bits",
+            "file": "bitmaps-06-nx3.md"
+          },
+          {
+            "slug": "hv4",
+            "title": "AND two bitmaps",
+            "file": "bitmaps-07-hv4.md"
+          },
+          {
+            "slug": "dk2",
+            "title": "AND bitmaps of different lengths",
+            "file": "bitmaps-08-dk2.md"
+          },
+          {
+            "slug": "fr8",
+            "title": "OR two bitmaps",
+            "file": "bitmaps-09-fr8.md"
+          }
+        ]
+      },
+      {
+        "id": "geospatial",
+        "title": "Geospatial Commands",
+        "prerequisites": ["base", "sorted-sets"],
+        "stages": [
+          {
+            "slug": "zt4",
+            "title": "Respond to GEOADD",
+            "file": "geospatial-01-zt4.md"
+          },
+          {
+            "slug": "ck3",
+            "title": "Validate coordinates",
+            "file": "geospatial-02-ck3.md"
+          },
+          {
+            "slug": "tn5",
+            "title": "Store a location",
+            "file": "geospatial-03-tn5.md"
+          },
+          {
+            "slug": "cr3",
+            "title": "Calculate location score",
+            "file": "geospatial-04-cr3.md"
+          },
+          {
+            "slug": "xg4",
+            "title": "Respond to GEOPOS",
+            "file": "geospatial-05-xg4.md"
+          },
+          {
+            "slug": "hb5",
+            "title": "Decode coordinates",
+            "file": "geospatial-06-hb5.md"
+          },
+          {
+            "slug": "ek6",
+            "title": "Calculate distance",
+            "file": "geospatial-07-ek6.md"
+          },
+          {
+            "slug": "rm9",
+            "title": "Search within radius",
+            "file": "geospatial-08-rm9.md"
+          }
+        ]
+      },
+      {
+        "id": "authentication",
+        "title": "Authentication",
+        "prerequisites": ["base"],
+        "stages": [
+          {
+            "slug": "jn4",
+            "title": "Respond to ACL WHOAMI",
+            "file": "auth-01-jn4.md"
+          },
+          {
+            "slug": "gx8",
+            "title": "Respond to ACL GETUSER",
+            "file": "auth-02-gx8.md"
+          },
+          {
+            "slug": "ql6",
+            "title": "The nopass flag",
+            "file": "auth-03-ql6.md"
+          },
+          {
+            "slug": "pl7",
+            "title": "The passwords property",
+            "file": "auth-04-pl7.md"
+          },
+          {
+            "slug": "uv9",
+            "title": "Setting default user password",
+            "file": "auth-05-uv9.md"
+          },
+          {
+            "slug": "hz3",
+            "title": "The AUTH command",
+            "file": "auth-06-hz3.md"
+          },
+          {
+            "slug": "nm2",
+            "title": "Enforce authentication",
+            "file": "auth-07-nm2.md"
+          },
+          {
+            "slug": "ws7",
+            "title": "Authenticate using AUTH",
+            "file": "auth-08-ws7.md"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "http-server",
+    "repository": "build-your-own-http-server",
+    "revision": "058db61117a978b52de170b0bb4a803f511325e3",
+    "tester": "http-server-tester",
+    "testerRevision": "c071f344acb9b877b0edf7d3cf49d181f47de805",
+    "port": 4221,
+    "title": "Build your own HTTP server",
+    "shortName": "HTTP server",
+    "languages": [
+      { "id": "go", "title": "Go", "extension": "go", "entry": "app/main.go" },
+      {
+        "id": "python",
+        "title": "Python",
+        "extension": "py",
+        "entry": "app/main.py"
+      },
+      {
+        "id": "javascript",
+        "title": "JavaScript",
+        "extension": "js",
+        "entry": "app/main.js"
+      }
+    ],
+    "tracks": [
+      {
+        "id": "base",
+        "title": "Base stages",
+        "prerequisites": [],
+        "stages": [
+          {
+            "slug": "at4",
+            "title": "Bind to a port",
+            "file": "base-01-at4.md"
+          },
+          {
+            "slug": "ia4",
+            "title": "Respond with 200",
+            "file": "base-02-ia4.md"
+          },
+          {
+            "slug": "ih0",
+            "title": "Extract URL path",
+            "file": "base-03-ih0.md"
+          },
+          {
+            "slug": "cn2",
+            "title": "Respond with body",
+            "file": "base-04-cn2.md"
+          },
+          { "slug": "fs3", "title": "Read header", "file": "base-05-fs3.md" },
+          {
+            "slug": "ej5",
+            "title": "Concurrent connections",
+            "file": "base-06-ej5.md"
+          },
+          { "slug": "ap6", "title": "Return a file", "file": "base-07-ap6.md" },
+          {
+            "slug": "qv8",
+            "title": "Read request body",
+            "file": "base-08-qv8.md"
+          }
+        ]
+      },
+      {
+        "id": "http-compression",
+        "title": "HTTP Compression",
+        "prerequisites": ["base"],
+        "stages": [
+          {
+            "slug": "df4",
+            "title": "Compression headers",
+            "file": "http-compression-01-df4.md"
+          },
+          {
+            "slug": "ij8",
+            "title": "Multiple compression schemes",
+            "file": "http-compression-02-ij8.md"
+          },
+          {
+            "slug": "cr8",
+            "title": "Gzip compression",
+            "file": "http-compression-03-cr8.md"
+          }
+        ]
+      },
+      {
+        "id": "http-persistent-connections",
+        "title": "Persistent Connections",
+        "prerequisites": ["base"],
+        "stages": [
+          {
+            "slug": "ag9",
+            "title": "Persistent connections",
+            "file": "http-persistent-connections-01-ag9.md"
+          },
+          {
+            "slug": "ul1",
+            "title": "Concurrent persistent connections",
+            "file": "http-persistent-connections-02-ul1.md"
+          },
+          {
+            "slug": "kh7",
+            "title": "Connection closure",
+            "file": "http-persistent-connections-03-kh7.md"
+          }
+        ]
+      }
+    ]
+  }
+]
