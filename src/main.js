@@ -8,7 +8,12 @@ import {
 } from '@codemirror/language';
 import { oneDarkHighlightStyle } from '@codemirror/theme-one-dark';
 import { createCourseManager } from './course-manager.js';
-import { normalizeUiLanguage, translate } from './i18n.js';
+import {
+  normalizeCourseLanguage,
+  normalizeUiLanguage,
+  resolveCourseLanguage,
+  translate,
+} from './i18n.js';
 import { createSettingsDialog } from './settings-dialog.js';
 import './style.css';
 
@@ -19,6 +24,8 @@ const STORAGE = {
   outputHeight: 'autocrafter-output-height',
   splitRatio: 'autocrafter-split-ratio',
   uiLanguage: 'autocrafter-ui-language',
+  courseLanguage: 'autocrafter-course-language',
+  translationSource: 'autocrafter-translation-source',
   theme: 'autocrafter-theme',
   downloadMethod: 'autocrafter-download-method',
 };
@@ -131,6 +138,11 @@ document.querySelector('#app').innerHTML = `
           </div>
           <article id="instructions-article">
             <h1 id="stage-title"></h1>
+            <div id="stage-language-controls" hidden>
+              <p id="stage-language-note" class="setting-note" role="status" hidden></p>
+              <button id="translate-stage" type="button" hidden></button>
+            </div>
+            <p id="stage-translation-error" class="setting-error" role="alert" hidden></p>
             <div id="description" class="markdown"></div>
             <div id="stage-next-wrap" class="stage-next-wrap" hidden>
               <button id="next" class="next-btn" type="button">
@@ -238,6 +250,12 @@ const model = {
   outputOpen: false,
   sidebarCollapsed: false,
   uiLanguage: normalizeUiLanguage(localStorage.getItem(STORAGE.uiLanguage)),
+  courseLanguage: normalizeCourseLanguage(
+    localStorage.getItem(STORAGE.courseLanguage),
+  ),
+  translationSource: localStorage.getItem(STORAGE.translationSource) ?? '',
+  translationStatus: null,
+  llmTranslation: null,
   theme: normalizeTheme(localStorage.getItem(STORAGE.theme)),
   downloadMethod: normalizeDownloadMethod(
     localStorage.getItem(STORAGE.downloadMethod),
@@ -795,21 +813,177 @@ async function selectStage(slug, trackId) {
   byId('description').textContent = t('editor.loadingInstructions');
   byId('instructions-article').scrollTop = 0;
 
-  const profile = model.profile;
+  await loadStageInstructions();
+  updateControls();
+}
+
+const courseLocale = () =>
+  resolveCourseLanguage(model.courseLanguage, model.uiLanguage);
+let instructionRequest = 0;
+let translationRequest = 0;
+let translationQueue = Promise.resolve();
+
+let displayedLesson = null;
+let translatingLesson = null;
+let translationError = null;
+
+function lessonContext() {
+  const { profile, stage: slug, workspaceRoot } = model;
+  const locale = courseLocale();
+  return {
+    profile,
+    slug,
+    locale,
+    key: JSON.stringify([workspaceRoot, profile, slug, locale]),
+  };
+}
+
+function updateStageTranslation() {
+  const context = lessonContext();
+  const lesson =
+    displayedLesson?.key === context.key ? displayedLesson.content : null;
+  const fallback = lesson && lesson.language !== context.locale;
+  const canTranslate =
+    model.llmTranslation && (fallback || lesson?.machineTranslated);
+  const note = byId('stage-language-note');
+  const action = byId('translate-stage');
+  const error = byId('stage-translation-error');
+
+  note.hidden = !fallback && !lesson?.machineTranslated;
+  note.textContent = lesson?.machineTranslated
+    ? t('llm.machineTranslation')
+    : t(
+        canTranslate
+          ? 'llm.englishOriginal'
+          : model.translationSource
+            ? 'editor.courseLanguageFallback'
+            : 'editor.courseLanguageNoSource',
+      );
+  action.hidden = !canTranslate;
+  action.disabled = Boolean(translatingLesson);
+  action.textContent = t(
+    translatingLesson === context.key
+      ? 'llm.translatingStage'
+      : lesson?.machineTranslated
+        ? 'llm.retranslateStage'
+        : 'llm.translateStage',
+  );
+  byId('stage-language-controls').hidden = note.hidden && action.hidden;
+  error.textContent =
+    translationError?.key === context.key ? translationError.message : '';
+  error.hidden = !error.textContent;
+}
+
+function displayLesson(context, content, renderMarkdown) {
+  displayedLesson = { key: context.key, content };
+  byId('stage-title').textContent = content.title;
+  const description = byId('description');
+  description.lang = content.language;
+  description.innerHTML = renderMarkdown(content.markdown);
+  updateStageTranslation();
+}
+
+async function loadStageInstructions() {
+  const context = lessonContext();
+  const { profile, slug, locale, key } = context;
+  const previous =
+    displayedLesson?.key === key ? displayedLesson.content : null;
+  displayedLesson = null;
+  updateStageTranslation();
+  if (!slug || !model.ready) return;
+  const request = ++instructionRequest;
+  const current = () =>
+    request === instructionRequest && lessonContext().key === key;
   try {
     const [content, { renderStageMarkdown }] = await Promise.all([
-      invoke('read_stage', { profile, slug }),
+      invoke('read_stage', { profile, slug, locale }),
       import('./stage-markdown.js'),
     ]);
-    if (model.profile === profile && model.stage === slug) {
-      byId('description').innerHTML = renderStageMarkdown(content);
+    if (current()) {
+      displayLesson(
+        context,
+        previous?.cacheWarning && content.language !== locale
+          ? previous
+          : content,
+        renderStageMarkdown,
+      );
     }
   } catch (error) {
-    if (model.profile === profile && model.stage === slug) {
-      byId('description').textContent = String(error);
-    }
+    if (current()) byId('description').textContent = String(error);
   }
-  updateControls();
+}
+
+async function translateStage() {
+  const context = lessonContext();
+  const { key, profile, slug, locale } = context;
+  if (
+    translatingLesson ||
+    displayedLesson?.key !== key ||
+    !model.llmTranslation
+  )
+    return;
+  translatingLesson = key;
+  translationError = null;
+  updateStageTranslation();
+  try {
+    const [content, { renderStageMarkdown }] = await Promise.all([
+      invoke('translate_stage', {
+        profile,
+        slug,
+        locale,
+        refresh: displayedLesson.content.machineTranslated,
+      }),
+      import('./stage-markdown.js'),
+    ]);
+    if (lessonContext().key === key) {
+      instructionRequest += 1;
+      translationError = content.cacheWarning
+        ? { key, message: content.cacheWarning }
+        : null;
+      displayLesson(context, content, renderStageMarkdown);
+    }
+  } catch (error) {
+    translationError = { key, message: String(error) };
+  } finally {
+    translatingLesson = null;
+    updateStageTranslation();
+  }
+}
+
+async function syncCourseLanguage(refresh = false) {
+  const locale = courseLocale();
+  const request = ++translationRequest;
+  model.translationStatus =
+    locale === 'en'
+      ? null
+      : {
+          key: 'settings.translationsSyncing',
+        };
+  settingsDialog.refresh();
+  void loadStageInstructions();
+  if (locale === 'en') return;
+  const source = model.translationSource;
+  const pending = translationQueue.then(() => {
+    if (request !== translationRequest) return null;
+    return invoke('sync_course_language', { locale, source, refresh });
+  });
+  translationQueue = pending.catch(() => null);
+  try {
+    const result = await pending;
+    if (!result) return;
+    const { translated, fallback, failures } = result;
+    if (request !== translationRequest) return;
+    model.translationStatus = {
+      key: 'settings.translationsStatus',
+      params: { translated, fallback },
+      error: failures.join(' '),
+    };
+    await loadStageInstructions();
+  } catch (error) {
+    if (request !== translationRequest) return;
+    model.translationStatus = { key: '', error: String(error) };
+  }
+  settingsDialog.refresh();
 }
 
 function renderFiles() {
@@ -1113,6 +1287,7 @@ function applyTranslations() {
   updateControls();
   courseManager.refreshView();
   settingsDialog.refresh();
+  updateStageTranslation();
 }
 
 async function initialize() {
@@ -1132,11 +1307,12 @@ async function initialize() {
   setupDragSplitters();
   applyTranslations();
 
-  await refreshCatalog();
+  await Promise.all([refreshCatalog(), settingsDialog.loadLlm()]);
   const saved = localStorage.getItem(STORAGE.profile);
   const first =
     workspaceOptions().find(({ id }) => id === saved) ?? workspaceOptions()[0];
   await activateWorkspace(first.id);
+  void syncCourseLanguage();
 }
 
 async function save() {
@@ -1216,6 +1392,7 @@ async function prepare() {
       openInitialTrack(model.track),
       selectFile(status.files[0]),
     ]);
+    void syncCourseLanguage();
   }
 }
 
@@ -1415,6 +1592,7 @@ async function manageLocal(action) {
     const selected =
       options.find(({ id }) => id === model.profile) ?? options[0];
     if (selected) await activateWorkspace(selected.id, true);
+    void syncCourseLanguage();
   }
 }
 
@@ -1439,9 +1617,44 @@ const settingsDialog = createSettingsDialog({
   state: () => model,
   t,
   onUiLanguageChange: (lang) => {
+    const previousLocale = courseLocale();
     model.uiLanguage = normalizeUiLanguage(lang);
     localStorage.setItem(STORAGE.uiLanguage, model.uiLanguage);
     applyTranslations();
+    if (previousLocale !== courseLocale()) void syncCourseLanguage();
+    else updateStageTranslation();
+  },
+  onCourseLanguageChange: (value) => {
+    const previousLocale = courseLocale();
+    model.courseLanguage = normalizeCourseLanguage(value);
+    localStorage.setItem(STORAGE.courseLanguage, model.courseLanguage);
+    if (previousLocale !== courseLocale()) void syncCourseLanguage();
+  },
+  onTranslationSourceChange: (value) => {
+    const source = value.trim();
+    if (source) {
+      try {
+        const url = new URL(source);
+        if (
+          url.protocol !== 'https:' ||
+          url.username ||
+          url.password ||
+          url.search ||
+          url.hash
+        ) {
+          throw new Error('Invalid translation source');
+        }
+      } catch {
+        model.translationStatus = {
+          error: t('settings.translationSourceInvalid'),
+        };
+        settingsDialog.refresh();
+        return;
+      }
+    }
+    model.translationSource = source;
+    localStorage.setItem(STORAGE.translationSource, source);
+    void syncCourseLanguage(true);
   },
   onThemeChange: (theme) => {
     applyTheme(theme);
@@ -1453,12 +1666,17 @@ const settingsDialog = createSettingsDialog({
   },
   onChooseWorkspace: (reset) =>
     manageLocal(() => invoke('choose_workspace', { reset })),
+  onLlmConfig: ({ documentTranslation }) => {
+    model.llmTranslation = documentTranslation;
+    updateStageTranslation();
+  },
 });
 
 byId('add-course').addEventListener('click', () => {
   closePickers();
   courseManager.open();
 });
+byId('translate-stage').addEventListener('click', () => void translateStage());
 byId('open-settings').addEventListener('click', () => {
   closePickers();
   settingsDialog.open('general');

@@ -1,10 +1,14 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-const root = fileURLToPath(new URL('../', import.meta.url));
+const project = fileURLToPath(new URL('../', import.meta.url));
+const root = resolve(
+  process.env.AUTOCRAFTER_WORKSPACE ?? join(project, 'courses'),
+);
 const catalog = JSON.parse(
-  readFileSync(new URL('../courses/catalog.json', import.meta.url)),
+  readFileSync(new URL('../catalog/catalog.json', import.meta.url)),
 );
 const [courseId, languageId, slug] = process.argv.slice(2);
 const course = catalog.find(({ id }) => id === courseId);
@@ -37,14 +41,19 @@ const cases = stages.map(({ slug, title }, index) => ({
   tester_log_prefix: `stage-${index + 1}`,
 }));
 
-mkdirSync(`${root}.build`, { recursive: true });
+if (process.platform === 'win32') {
+  console.error('Run the course CLI in WSL using Linux Node.js.');
+  process.exit(2);
+}
+const build = join(root, '.build');
+mkdirSync(build, { recursive: true });
+const lockFile = join(build, 'workspace.lock');
+const lockArgs = process.platform === 'darwin' ? ['-k', '-t', '0'] : ['-n'];
 const result = spawnSync(
-  '/usr/bin/lockf',
+  process.platform === 'darwin' ? 'lockf' : 'flock',
   [
-    '-k',
-    '-t',
-    '0',
-    `${root}.build/workspace.lock`,
+    ...lockArgs,
+    lockFile,
     '/bin/sh',
     '-ec',
     'workspace=$1 repository=$2 revision=$3 tester=$4 tester_rev=$5 profile=$6 language=$7 entry=$8 port=$9 cases=${10}; shift 10; sh scripts/setup-course.sh "$workspace" "$repository" "$revision" "$tester" "$tester_rev" "$profile" "$language" "$entry" "$@"; export AUTOCRAFTER_TESTER_REVISION="$tester_rev"; exec sh scripts/run-course.sh "$workspace" "$tester" "$profile" "$port" "$cases" "$@"',
@@ -61,7 +70,7 @@ const result = spawnSync(
     JSON.stringify(cases),
     ...language.runtime,
   ],
-  { cwd: root, stdio: 'inherit' },
+  { cwd: project, stdio: 'inherit' },
 );
 if (result.error) console.error(result.error.message);
 process.exitCode = result.status ?? 1;

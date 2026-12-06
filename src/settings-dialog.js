@@ -1,4 +1,5 @@
 import { DOWNLOAD_METHODS, THEMES, UI_LANGUAGES } from './i18n.js';
+import { createLlmSettings } from './llm-settings.js';
 
 const template = `
   <dialog id="settings-dialog" class="modal-dialog settings-dialog" aria-labelledby="settings-title">
@@ -21,17 +22,42 @@ const template = `
           </svg>
           <span id="settings-tab-download-label"></span>
         </button>
+        <button id="settings-tab-llm" class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-llm" data-tab="llm">
+          <span id="settings-tab-llm-label"></span>
+        </button>
       </nav>
 
       <div class="settings-panels">
         <section id="settings-panel-general" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-general">
-          <div class="setting-group">
-            <div class="setting-info">
-              <h3 id="settings-language-title"></h3>
-              <p id="settings-language-desc"></p>
+          <section class="settings-languages" aria-labelledby="settings-languages-title">
+            <h3 id="settings-languages-title"></h3>
+            <div class="setting-group">
+              <div class="setting-info">
+                <h4 id="settings-language-title"></h4>
+                <p id="settings-language-desc"></p>
+              </div>
+              <div id="settings-language-options" class="setting-segmented" role="radiogroup"></div>
             </div>
-            <div id="settings-language-options" class="setting-segmented" role="radiogroup"></div>
-          </div>
+            <div class="setting-group">
+              <div class="setting-info">
+                <h4 id="settings-course-language-title"></h4>
+                <p id="settings-course-language-desc"></p>
+              </div>
+              <div id="settings-course-language-options" class="setting-segmented" role="radiogroup"></div>
+            </div>
+            <form id="settings-translation-form" class="setting-group setting-group-stack">
+              <div class="setting-info">
+                <label id="settings-translation-label" for="settings-translation-source"></label>
+                <p id="settings-translation-desc"></p>
+              </div>
+              <div class="workspace-actions">
+                <input id="settings-translation-source" type="url" placeholder="https://" aria-describedby="settings-translation-desc">
+                <button id="settings-translation-sync" type="submit"></button>
+              </div>
+              <p id="settings-translation-status" class="setting-note" role="status" hidden></p>
+              <p id="settings-translation-error" class="setting-error" role="alert" hidden></p>
+            </form>
+          </section>
 
           <div class="setting-group">
             <div class="setting-info">
@@ -67,6 +93,7 @@ const template = `
             <p id="settings-workspace-error" class="setting-error" role="alert" hidden></p>
           </div>
         </section>
+        <section id="settings-panel-llm" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-llm" hidden></section>
       </div>
     </div>
   </dialog>
@@ -76,41 +103,55 @@ export function createSettingsDialog({
   state,
   t,
   onUiLanguageChange,
+  onCourseLanguageChange,
+  onTranslationSourceChange,
   onThemeChange,
   onDownloadMethodChange,
   onChooseWorkspace,
+  onLlmConfig,
 }) {
   document.body.insertAdjacentHTML('beforeend', template);
   const dialog = document.getElementById('settings-dialog');
   const byId = (id) => document.getElementById(id);
 
+  const tabs = ['general', 'download', 'llm'];
+  const llm = createLlmSettings(byId('settings-panel-llm'), {
+    t,
+    onConfig: onLlmConfig,
+  });
   let activeTab = 'general';
   let busy = false;
 
   function setActiveTab(tab) {
-    activeTab = tab === 'download' ? 'download' : 'general';
-    const isGeneral = activeTab === 'general';
-    byId('settings-tab-general').setAttribute(
-      'aria-selected',
-      String(isGeneral),
-    );
-    byId('settings-tab-download').setAttribute(
-      'aria-selected',
-      String(!isGeneral),
-    );
-    byId('settings-panel-general').hidden = !isGeneral;
-    byId('settings-panel-download').hidden = isGeneral;
+    activeTab = tabs.includes(tab) ? tab : 'general';
+    for (const id of tabs) {
+      const selected = id === activeTab;
+      const button = byId(`settings-tab-${id}`);
+      button.setAttribute('aria-selected', String(selected));
+      button.tabIndex = selected ? 0 : -1;
+      byId(`settings-panel-${id}`).hidden = !selected;
+    }
   }
 
   function render() {
-    const { uiLanguage, theme, downloadMethod, workspaceRoot } = state();
+    const {
+      uiLanguage,
+      courseLanguage,
+      translationStatus,
+      theme,
+      downloadMethod,
+      workspaceRoot,
+    } = state();
 
     byId('settings-title').textContent = t('settings.title');
     byId('settings-close').setAttribute('aria-label', t('settings.close'));
     byId('settings-close').disabled = busy;
     byId('settings-tab-general-label').textContent = t('settings.tabGeneral');
     byId('settings-tab-download-label').textContent = t('settings.tabDownload');
+    byId('settings-tab-llm-label').textContent = t('llm.tab');
+    llm.refresh();
 
+    byId('settings-languages-title').textContent = t('settings.languages');
     byId('settings-language-title').textContent = t('settings.languageTitle');
     byId('settings-language-desc').textContent = t('settings.languageDesc');
     const langGroup = byId('settings-language-options');
@@ -130,6 +171,53 @@ export function createSettingsDialog({
         return btn;
       }),
     );
+
+    byId('settings-course-language-title').textContent = t(
+      'settings.courseLanguageTitle',
+    );
+    byId('settings-course-language-desc').textContent = t(
+      'settings.courseLanguageDesc',
+    );
+    const courseLangGroup = byId('settings-course-language-options');
+    courseLangGroup.setAttribute(
+      'aria-label',
+      t('settings.courseLanguageTitle'),
+    );
+    courseLangGroup.replaceChildren(
+      ...[
+        { id: 'interface', label: t('settings.followInterface') },
+        ...UI_LANGUAGES,
+      ].map(({ id, label }) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.role = 'radio';
+        btn.className = 'setting-seg-btn';
+        btn.textContent = label;
+        btn.setAttribute('aria-checked', String(courseLanguage === id));
+        btn.addEventListener('click', () => {
+          onCourseLanguageChange(id);
+          render();
+        });
+        return btn;
+      }),
+    );
+    byId('settings-translation-label').textContent = t(
+      'settings.translationSource',
+    );
+    byId('settings-translation-desc').textContent = t(
+      'settings.translationSourceDesc',
+    );
+    byId('settings-translation-sync').textContent = t(
+      'settings.translationSync',
+    );
+    const translationMessage = byId('settings-translation-status');
+    translationMessage.hidden = !translationStatus?.key;
+    translationMessage.textContent = translationStatus?.key
+      ? t(translationStatus.key, translationStatus.params)
+      : '';
+    const translationError = byId('settings-translation-error');
+    translationError.textContent = translationStatus?.error ?? '';
+    translationError.hidden = !translationError.textContent;
 
     byId('settings-theme-title').textContent = t('settings.themeTitle');
     byId('settings-theme-desc').textContent = t('settings.themeDesc');
@@ -239,20 +327,25 @@ export function createSettingsDialog({
     if (event.target === dialog && !busy) dialog.close();
   });
 
-  const tabs = [byId('settings-tab-general'), byId('settings-tab-download')];
-  for (const tabBtn of tabs) {
-    tabBtn.addEventListener('click', () => {
-      setActiveTab(tabBtn.dataset.tab);
-    });
+  dialog.addEventListener('close', () => llm.close());
+  for (const [index, tab] of tabs.entries()) {
+    const tabBtn = byId(`settings-tab-${tab}`);
+    tabBtn.addEventListener('click', () => setActiveTab(tab));
     tabBtn.addEventListener('keydown', (event) => {
       if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
         event.preventDefault();
-        const next = tabBtn.dataset.tab === 'general' ? 'download' : 'general';
+        const offset = event.key === 'ArrowRight' ? 1 : -1;
+        const next = tabs[(index + offset + tabs.length) % tabs.length];
         setActiveTab(next);
         byId(`settings-tab-${next}`).focus();
       }
     });
   }
+
+  byId('settings-translation-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    onTranslationSourceChange(byId('settings-translation-source').value);
+  });
 
   byId('settings-choose-folder').addEventListener('click', () =>
     runWorkspaceAction(false),
@@ -262,9 +355,11 @@ export function createSettingsDialog({
   );
 
   return {
+    loadLlm: () => llm.load(),
     open(initialTab = 'general') {
       if (dialog.open) return;
       byId('settings-workspace-error').hidden = true;
+      byId('settings-translation-source').value = state().translationSource;
       setActiveTab(initialTab);
       render();
       dialog.showModal();

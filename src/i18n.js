@@ -91,8 +91,26 @@ const MESSAGES = {
     'settings.close': 'Close settings',
     'settings.tabGeneral': 'General',
     'settings.tabDownload': 'Download',
-    'settings.languageTitle': 'Language',
+    'settings.languages': 'Languages',
+    'settings.languageTitle': 'Interface language',
     'settings.languageDesc': 'Choose the display language for AutoCrafter.',
+    'settings.courseLanguageTitle': 'Course language',
+    'settings.courseLanguageDesc':
+      'Preferred language for lesson instructions.',
+    'settings.followInterface': 'Follow interface',
+    'settings.translationSource': 'Translation source',
+    'settings.translationSourceDesc':
+      'Optional HTTPS directory for compatible community translation packages.',
+    'settings.translationSync': 'Save and sync',
+    'settings.translationsSyncing':
+      'Checking downloaded courses for translations…',
+    'settings.translationsStatus':
+      '{translated} translated stages · {fallback} in English',
+    'settings.translationSourceInvalid': 'Enter a public HTTPS directory URL.',
+    'editor.courseLanguageFallback':
+      'No matching Chinese translation was found. Showing the English original.',
+    'editor.courseLanguageNoSource':
+      'Showing the English original. Add a translation source in Settings to download available Chinese lessons.',
     'settings.themeTitle': 'Appearance',
     'settings.themeDesc':
       'Switch between dark, light, or system appearance for the interface and editor.',
@@ -110,11 +128,49 @@ const MESSAGES = {
       'Stores HTTPS as your preferred clone protocol for setups without SSH keys.',
     'settings.downloadNote':
       'Note: The local setup script executes via SSH by default unless configured otherwise in your environment.',
-    'settings.workspaceTitle': 'Workspace directory',
+    'settings.workspaceTitle': 'Course download folder',
     'settings.workspaceDesc':
-      'Root folder where downloaded courses, testers, and progress files are stored.',
+      'New downloads go here. Select an earlier folder to reopen its courses and progress.',
     'settings.changeFolder': 'Change folder',
     'settings.useDefault': 'Use default',
+
+    'llm.tab': 'Translation',
+    'llm.providerTitle': 'Provider',
+    'llm.addProvider': 'Add provider',
+    'llm.name': 'Name',
+    'llm.protocol': 'API type',
+    'llm.googleType': 'Google Cloud Translation (Basic)',
+    'llm.youdaoType': 'Youdao Cloud Translation',
+    'llm.endpoint': 'Endpoint URL',
+    'llm.secret': 'API key',
+    'llm.appId': 'Application ID',
+    'llm.appSecret': 'Application secret',
+    'llm.requiredSecret': 'Enter the key issued by your provider',
+    'llm.keepSecret': 'Leave blank to keep the saved key',
+    'llm.optionalSecret': 'Optional for servers without authentication',
+    'llm.clearSecret': 'Clear the saved key',
+    'llm.fetchModels': 'Fetch models',
+    'llm.fetching': 'Fetching models…',
+    'llm.modelsFound': 'Found {count} models.',
+    'llm.saveProvider': 'Save provider',
+    'llm.providerSaved': 'Provider saved.',
+    'llm.cancel': 'Cancel',
+    'llm.remove': 'Remove',
+    'llm.confirmRemove': 'Confirm removal',
+    'llm.providerRemoved': 'Provider removed.',
+    'llm.translationTitle': 'Document translation',
+    'llm.translationDesc':
+      'Choose a provider to translate individual lessons on request.',
+    'llm.model': 'Model',
+    'llm.modelPlaceholder': 'Select or enter a chat model ID',
+    'llm.disabled': 'Disabled',
+    'llm.saveUsage': 'Save usage',
+    'llm.usageSaved': 'Document translation settings saved.',
+    'llm.translateStage': 'Translate this stage',
+    'llm.retranslateStage': 'Translate again',
+    'llm.translatingStage': 'Translating…',
+    'llm.englishOriginal': 'Showing the English original.',
+    'llm.machineTranslation': 'Machine translation',
 
     'manager.title': 'Search & add courses',
     'manager.close': 'Close dialog',
@@ -224,8 +280,24 @@ const MESSAGES = {
     'settings.close': '关闭设置',
     'settings.tabGeneral': '通用',
     'settings.tabDownload': '下载',
+    'settings.languages': '语言',
     'settings.languageTitle': '界面语言',
     'settings.languageDesc': '切换 AutoCrafter 应用界面的显示语言。',
+    'settings.courseLanguageTitle': '课程语言',
+    'settings.courseLanguageDesc': '关卡教程正文的首选语言。',
+    'settings.followInterface': '跟随界面语言',
+    'settings.translationSource': '译文来源',
+    'settings.translationSourceDesc':
+      '可选。填写提供兼容社区译文包的 HTTPS 目录。',
+    'settings.translationSync': '保存并同步',
+    'settings.translationsSyncing': '正在为已下载的课程查找译文…',
+    'settings.translationsStatus':
+      '{translated} 关有译文 · {fallback} 关显示英文',
+    'settings.translationSourceInvalid': '请输入公开的 HTTPS 目录地址。',
+    'editor.courseLanguageFallback':
+      '本关缺少匹配的中文译文，正在显示英文原文。',
+    'editor.courseLanguageNoSource':
+      '本关显示英文原文。可在设置中添加译文来源，下载已有的中文译文。',
     'settings.themeTitle': '应用主题',
     'settings.themeDesc': '为应用界面与代码编辑器选择深色、浅色或跟随系统。',
     'settings.themeDark': '深色',
@@ -242,11 +314,48 @@ const MESSAGES = {
       '记录 HTTPS 作为偏好协议，适用于未配置 SSH 密钥的环境。',
     'settings.downloadNote':
       '提示：当前本地初始化脚本默认使用 SSH 执行拉取，除非在环境中另有配置。',
-    'settings.workspaceTitle': '工作区存储目录',
+    'settings.workspaceTitle': '课程下载目录',
     'settings.workspaceDesc':
-      '已下载的课程源码、官方测试器及练习进度均保存在此目录中。',
+      '新课程将下载到此目录。切回原目录即可继续原有课程和进度。',
     'settings.changeFolder': '更改目录',
     'settings.useDefault': '恢复默认',
+
+    'llm.tab': '翻译服务',
+    'llm.providerTitle': '服务商',
+    'llm.addProvider': '添加服务商',
+    'llm.name': '名称',
+    'llm.protocol': '接口类型',
+    'llm.googleType': 'Google Cloud Translation（基础版）',
+    'llm.youdaoType': '有道智云翻译',
+    'llm.endpoint': '端点地址',
+    'llm.secret': 'API 密钥',
+    'llm.appId': '应用 ID',
+    'llm.appSecret': '应用密钥',
+    'llm.requiredSecret': '输入服务商签发的密钥',
+    'llm.keepSecret': '留空以保留已保存的密钥',
+    'llm.optionalSecret': '无需验证的服务可留空',
+    'llm.clearSecret': '清除已保存的密钥',
+    'llm.fetchModels': '获取模型',
+    'llm.fetching': '正在获取模型…',
+    'llm.modelsFound': '已获取 {count} 个模型。',
+    'llm.saveProvider': '保存服务商',
+    'llm.providerSaved': '已保存服务商。',
+    'llm.cancel': '取消',
+    'llm.remove': '移除',
+    'llm.confirmRemove': '确认移除',
+    'llm.providerRemoved': '已移除服务商。',
+    'llm.translationTitle': '文档翻译',
+    'llm.translationDesc': '选择一个服务商，用于按需翻译关卡正文。',
+    'llm.model': '模型',
+    'llm.modelPlaceholder': '选择或输入对话模型 ID',
+    'llm.disabled': '停用',
+    'llm.saveUsage': '保存用途',
+    'llm.usageSaved': '已保存文档翻译设置。',
+    'llm.translateStage': '翻译本关',
+    'llm.retranslateStage': '重新翻译',
+    'llm.translatingStage': '正在翻译…',
+    'llm.englishOriginal': '正在显示英文原文。',
+    'llm.machineTranslation': '机器译文',
 
     'manager.title': '搜索并添加课程',
     'manager.close': '关闭对话框',
@@ -295,6 +404,14 @@ const MESSAGES = {
 
 export function normalizeUiLanguage(value) {
   return value === 'zh-CN' ? 'zh-CN' : 'en';
+}
+
+export function normalizeCourseLanguage(value) {
+  return UI_LANGUAGES.some(({ id }) => id === value) ? value : 'interface';
+}
+
+export function resolveCourseLanguage(preference, uiLanguage) {
+  return preference === 'interface' ? uiLanguage : preference;
 }
 
 export function translate(lang, key, params = {}) {

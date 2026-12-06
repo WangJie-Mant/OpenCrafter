@@ -8,7 +8,7 @@
     "node": "^20.19.0 || ^22.13.0 || >=24"
   },
   "scripts": {
-    "desktop": "AUTOCRAFTER_WORKSPACE=\"$PWD\" tauri dev",
+    "desktop": "tauri dev",
     "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
     "build": "vite build",
     "tauri": "tauri",
@@ -18,8 +18,8 @@
     "lint:shell": "shellcheck scripts/*.sh test-redis.sh",
     "lint:go": "sh scripts/check-go.sh",
     "lint": "npm run lint:js && npm run lint:css && npm run lint:rust && npm run lint:shell && npm run lint:go",
-    "format": "prettier --write \"src/**/*.{js,css}\" \"*.mjs\" \"scripts/*.mjs\" \"courses/*.json\" eslint.config.js index.html package.json .prettierrc.json src-tauri/tauri.conf.json \".github/workflows/*.yml\" && cargo fmt --manifest-path src-tauri/Cargo.toml",
-    "format:check": "prettier --check \"src/**/*.{js,css}\" \"*.mjs\" \"scripts/*.mjs\" \"courses/*.json\" eslint.config.js index.html package.json .prettierrc.json src-tauri/tauri.conf.json \".github/workflows/*.yml\" && cargo fmt --manifest-path src-tauri/Cargo.toml --check",
+    "format": "prettier --write \"src/**/*.{js,css}\" \"*.mjs\" \"scripts/*.mjs\" \"catalog/*.json\" eslint.config.js index.html package.json .prettierrc.json \"src-tauri/tauri*.conf.json\" \".github/workflows/*.yml\" && cargo fmt --manifest-path src-tauri/Cargo.toml",
+    "format:check": "prettier --check \"src/**/*.{js,css}\" \"*.mjs\" \"scripts/*.mjs\" \"catalog/*.json\" eslint.config.js index.html package.json .prettierrc.json \"src-tauri/tauri*.conf.json\" \".github/workflows/*.yml\" && cargo fmt --manifest-path src-tauri/Cargo.toml --check",
     "check": "npm run format:check && npm run lint && npm run build && npm test",
     "catalog:generate": "node scripts/generate-catalog.mjs",
     "test": "node --test scripts/course-discovery.test.mjs && cargo test --locked --manifest-path src-tauri/Cargo.toml"

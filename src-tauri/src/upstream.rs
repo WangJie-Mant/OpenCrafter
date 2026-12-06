@@ -1,19 +1,23 @@
 use crate::{write_file, Course, Language, Stage, Track, Workspace};
+use regex::Regex;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
-    process::Command,
+    sync::LazyLock,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::Manager;
+
+#[cfg(test)]
+use std::process::Command;
 
 const API: &str = "https://api.github.com";
 const RAW: &str = "https://raw.githubusercontent.com";
 const ORG: &str = "codecrafters-io";
 const CACHE_AGE: Duration = Duration::from_secs(6 * 60 * 60);
-const LANGUAGES: &str = include_str!("../../courses/languages.json");
+const LANGUAGES: &str = include_str!("../../catalog/languages.json");
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -70,36 +74,8 @@ fn safe_path(value: &str) -> bool {
 }
 
 fn fetch(url: &str) -> Result<Vec<u8>, String> {
-    let result = Command::new("/usr/bin/curl")
-        .args([
-            "-q",
-            "--fail",
-            "--silent",
-            "--show-error",
-            "--proto",
-            "=https",
-            "--connect-timeout",
-            "8",
-            "--max-time",
-            "18",
-            "--retry",
-            "1",
-            "--retry-max-time",
-            "20",
-            "--max-filesize",
-            "12000000",
-            "--user-agent",
-            "AutoCrafter",
-            url,
-        ])
-        .output()
-        .map_err(|e| format!("Could not contact GitHub: {e}"))?;
-    if result.status.success() {
-        Ok(result.stdout)
-    } else {
-        let details = String::from_utf8_lossy(&result.stderr);
-        Err(format!("Could not read {url}. {}", details.trim()))
-    }
+    crate::download::get(url, Duration::from_secs(18), 12_000_000)?
+        .ok_or_else(|| format!("GitHub returned HTTP 404 for {url}."))
 }
 
 fn api<T: DeserializeOwned>(path: &str) -> Result<T, String> {
@@ -390,13 +366,22 @@ fn starter_languages(
 }
 
 fn stage_slugs(source: &str) -> BTreeSet<&str> {
-    source
-        .lines()
-        .filter_map(|line| {
-            let slug = line.trim_start().strip_prefix("Slug:")?.trim_start();
-            let (value, rest) = slug.strip_prefix('"')?.split_once('"')?;
-            rest.trim_start().starts_with(',').then_some(value)
-        })
+    // Match keyed Go fields in both compact and multiline literals. Consume
+    // comments and quoted literals so their contents are never read as fields.
+    static FIELDS: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r#"(?sx)
+            //[^\r\n]* | /\*.*?\*/
+            | `[^`]*` | '(?:\\.|[^'\\])*'
+            | \bSlug\s*:\s*"([a-z0-9-]+)"\s*[,}]
+            | "(?:\\.|[^"\\])*"
+            "#,
+        )
+        .expect("valid Go field pattern")
+    });
+    FIELDS
+        .captures_iter(source)
+        .filter_map(|field| field.get(1).map(|value| value.as_str()))
         .collect()
 }
 
@@ -632,6 +617,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn recognizes_compact_and_multiline_tester_stage_literals() {
+        let source = r#"
+        TestCases: []tester_definition.TestCase{
+            {Slug: "kx8", TestFunc: testUTF8Bytes},
+            {
+                Slug: "gk8",
+                TestFunc: testTopPair,
+            },
+            {TestFunc: testApplyMerge, Slug: "fk3"},
+            // Slug: "ignored-comment",
+            /* Slug: "ignored-block-comment", */
+            {TestFunc: logStage("Slug: \"ignored-string\",")},
+        },
+        "#;
+        assert_eq!(stage_slugs(source), BTreeSet::from(["fk3", "gk8", "kx8"]));
+    }
+
+    #[test]
     fn pairs_public_courses_and_testers_without_a_static_course_list() {
         let repos: Vec<Repo> = serde_json::from_str(
             r#"[
@@ -731,7 +734,7 @@ stages:
             .tempdir()
             .unwrap();
         let root = temp.path().canonicalize().unwrap();
-        for id in ["sqlite", "interpreter"] {
+        for id in ["tokenizer", "sqlite", "interpreter"] {
             assert!(listings
                 .iter()
                 .any(|course| course.id == id && course.tester.is_some()));
@@ -768,8 +771,9 @@ stages:
             assert!(setup.status().unwrap().success(), "{id} setup");
             assert!(profile.ready(&root));
             let entry = profile.directory(&root).join(&language.entry);
-            let solution = if id == "sqlite" {
-                r#"package main
+            let solution = match id {
+                "sqlite" => {
+                    r#"package main
 import ("encoding/binary"; "fmt"; "os")
 func main() {
     data, err := os.ReadFile(os.Args[1])
@@ -778,11 +782,26 @@ func main() {
     if size == 1 { size = 65536 }
     fmt.Printf("database page size: %d\n", size)
 }"#
-            } else {
-                r#"package main
+                }
+                "interpreter" => {
+                    r#"package main
 import "fmt"
 func main() { fmt.Println("EOF  null") }
 "#
+                }
+                "tokenizer" => {
+                    r#"package main
+import ("encoding/json"; "os")
+func main() {
+    data, err := os.ReadFile(os.Args[2])
+    if err != nil { panic(err) }
+    values := make([]int, len(data))
+    for i, b := range data { values[i] = int(b) }
+    if err := json.NewEncoder(os.Stdout).Encode(values); err != nil { panic(err) }
+}
+"#
+                }
+                _ => unreachable!(),
             };
             fs::write(&entry, solution).unwrap();
             assert!(setup.status().unwrap().success(), "{id} repeated setup");

@@ -2,8 +2,8 @@
 set -eu
 
 project_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
-if [ -x "$project_dir/.tools/go/bin/go" ]; then
-  export PATH="$project_dir/.tools/go/bin:$PATH"
+if [ -x "$project_dir/courses/.tools/go/bin/go" ]; then
+  export PATH="$project_dir/courses/.tools/go/bin:$PATH"
 fi
 export GOTOOLCHAIN=local
 

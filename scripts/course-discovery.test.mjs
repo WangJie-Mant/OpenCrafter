@@ -2,10 +2,15 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { courseMatches, catalogLanguages } from '../src/course-discovery.js';
-import { normalizeUiLanguage, translate } from '../src/i18n.js';
+import {
+  normalizeCourseLanguage,
+  normalizeUiLanguage,
+  resolveCourseLanguage,
+  translate,
+} from '../src/i18n.js';
 
 const catalog = JSON.parse(
-  readFileSync(new URL('../courses/catalog.json', import.meta.url), 'utf8'),
+  readFileSync(new URL('../catalog/catalog.json', import.meta.url), 'utf8'),
 );
 const search = (query, language) =>
   catalog
@@ -46,4 +51,18 @@ test('ui translations resolve English and Simplified Chinese with interpolation'
   );
   assert.equal(translate('zh-CN', 'settings.tabGeneral'), '通用');
   assert.equal(translate('zh-CN', 'settings.tabDownload'), '下载');
+});
+
+test('course language follows the interface by default and keeps explicit overrides', () => {
+  const preference = normalizeCourseLanguage(null);
+  assert.equal(resolveCourseLanguage(preference, 'en'), 'en');
+  assert.equal(resolveCourseLanguage(preference, 'zh-CN'), 'zh-CN');
+  assert.equal(
+    resolveCourseLanguage(normalizeCourseLanguage('en'), 'zh-CN'),
+    'en',
+  );
+  assert.equal(
+    resolveCourseLanguage(normalizeCourseLanguage('zh-CN'), 'en'),
+    'zh-CN',
+  );
 });

@@ -5,13 +5,13 @@ import { parse } from 'yaml';
 
 const root = new URL('../', import.meta.url);
 const read = (path) => readFile(new URL(path, root), 'utf8');
-const sources = JSON.parse(await read('courses/sources.json'));
-const languages = JSON.parse(await read('courses/languages.json'));
+const sources = JSON.parse(await read('catalog/sources.json'));
+const languages = JSON.parse(await read('catalog/languages.json'));
 
 const catalog = [];
 for (const source of sources) {
-  const courseDir = `upstream/${source.repository}`;
-  const testerDir = `upstream/${source.tester}`;
+  const courseDir = `courses/upstream/${source.repository}`;
+  const testerDir = `courses/upstream/${source.tester}`;
   for (const [dir, revision] of [
     [courseDir, source.revision],
     [testerDir, source.testerRevision],
@@ -95,6 +95,6 @@ for (const source of sources) {
 }
 
 await writeFile(
-  new URL('courses/catalog.json', root),
+  new URL('catalog/catalog.json', root),
   await format(JSON.stringify(catalog), { parser: 'json' }),
 );

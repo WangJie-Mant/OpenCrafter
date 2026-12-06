@@ -24,7 +24,7 @@ done
 case "/$entry/" in *[!a-zA-Z0-9_./-]*|*'/../'*|*'/./'*|*'//'*) printf 'Invalid starter entry: %s\n' "$entry" >&2; exit 1 ;; esac
 
 course_path "$workspace"
-check_runtimes git curl shasum tar
+check_runtimes git curl tar
 
 mkdir -p "$workspace"
 workspace=$(CDPATH='' cd -- "$workspace" && pwd)
@@ -77,12 +77,23 @@ if [ ! -x "$workspace/.tools/go/bin/go" ]; then
   case "$(uname -s):$(uname -m)" in
     Darwin:arm64) platform=darwin-arm64; checksum=91a44a2b8a716600ad94a4f143e156116620db8828086a6e3602291be9bd0bb4 ;;
     Darwin:x86_64) platform=darwin-amd64; checksum=2b799377704ef12db39bd254995d5c348c9cc8d86562ca817724390e56c38f43 ;;
-    *) printf 'This release supports macOS on Apple Silicon and Intel.\n' >&2; exit 1 ;;
+    Linux:x86_64) platform=linux-amd64; checksum=7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840 ;;
+    Linux:aarch64|Linux:arm64) platform=linux-arm64; checksum=3392582988a273a87ab5043ee1b2c9c17a2c3c00580bf9326c47a2e0aaaeac92 ;;
+    *) printf 'No verified Go toolchain archive for %s/%s.\n' "$(uname -s)" "$(uname -m)" >&2; exit 1 ;;
   esac
   printf 'Installing Go 1.27.4 in the workspace…\n'
   curl -q --fail --silent --show-error --location --proto =https --proto-redir =https --retry 2 --connect-timeout 15 --max-time 180 \
     "https://go.dev/dl/go1.27.4.$platform.tar.gz" -o "$work/go.tar.gz"
-  printf '%s  %s\n' "$checksum" "$work/go.tar.gz" | shasum -a 256 -c
+  case "$platform" in
+    darwin-*)
+      check_runtimes shasum
+      printf '%s  %s\n' "$checksum" "$work/go.tar.gz" | shasum -a 256 -c
+      ;;
+    linux-*)
+      check_runtimes sha256sum
+      printf '%s  %s\n' "$checksum" "$work/go.tar.gz" | sha256sum -c -
+      ;;
+  esac
   tar -xzf "$work/go.tar.gz" -C "$work"
   mv "$work/go" "$workspace/.tools/go"
 fi

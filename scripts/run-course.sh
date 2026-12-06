@@ -39,7 +39,12 @@ if [ -L "$CODECRAFTERS_REPOSITORY_DIR" ] || [ ! -x "$CODECRAFTERS_REPOSITORY_DIR
 fi
 if [ -n "$port" ]; then
   case "$port" in *[!0-9]*) printf 'Invalid tester port: %s\n' "$port" >&2; exit 1 ;; esac
-  port_state=$(lsof -nP -iTCP:"$port" -sTCP:LISTEN -F p) || port_state=
+  port_state=
+  if command -v lsof >/dev/null 2>&1; then
+    port_state=$(lsof -nP -iTCP:"$port" -sTCP:LISTEN -F p) || port_state=
+  elif command -v ss >/dev/null 2>&1; then
+    port_state=$(ss -H -ltn "sport = :$port") || port_state=
+  fi
   if [ -n "$port_state" ] || nc -z -w 1 localhost "$port" >/dev/null 2>&1; then
     printf 'Port %s is already in use. Stop the listener and try again.\n' "$port" >&2
     exit 1
@@ -73,7 +78,7 @@ printf 'Building %s…\n' "$tester_repo"
           "$source_file" > "$overlay/utils.go"
         grep -qF 'exec.Command("cp", path.Join' "$overlay/utils.go"
       else
-        # Keep the tester's grep guard private to the test process on macOS.
+        # Keep the tester's grep guard private to the test process.
         source_file=internal/utils/utils_sys.go
         if ! grep -qF 'func RelocateSystemGrep(harness *test_case_harness.TestCaseHarness)' "$source_file"; then
           printf 'grep tester layout changed at %s. The local grep guard needs review.\n' "$source_file" >&2

@@ -1,17 +1,27 @@
+#![cfg_attr(
+    all(not(debug_assertions), target_os = "windows"),
+    windows_subsystem = "windows"
+)]
+
+mod download;
+mod llm;
+mod platform;
+mod storage;
+mod translations;
 mod upstream;
 
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
-    io::{BufRead, BufReader, Write},
+    io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Stdio,
     sync::Mutex,
 };
 use tauri::{ipc::Channel, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
-const CATALOG: &str = include_str!("../../courses/catalog.json");
+const CATALOG: &str = include_str!("../../catalog/catalog.json");
 const COURSE_TOOLS: &str = include_str!("../../scripts/course-tools.sh");
 const SETUP_SCRIPT: &str = include_str!("../../scripts/setup-course.sh");
 const RUN_SCRIPT: &str = include_str!("../../scripts/run-course.sh");
@@ -88,7 +98,11 @@ impl Workspace {
     }
 
     fn profile(&self, id: &str) -> Result<Profile, String> {
-        self.courses(&self.root()?)?
+        self.profile_at(&self.root()?, id)
+    }
+
+    fn profile_at(&self, root: &Path, id: &str) -> Result<Profile, String> {
+        self.courses(root)?
             .iter()
             .find_map(|course| {
                 course.languages.iter().find_map(|language| {
@@ -159,6 +173,15 @@ impl Profile {
                 .join("go.mod")
                 .is_file()
             && root.join(".tools/go/bin/go").is_file()
+    }
+
+    fn stage(&self, slug: &str) -> Result<&Stage, String> {
+        self.course
+            .tracks
+            .iter()
+            .flat_map(|track| &track.stages)
+            .find(|stage| stage.slug == slug)
+            .ok_or_else(|| "Unknown stage.".into())
     }
 
     fn test_stages(&self, slug: &str) -> Result<Vec<&Stage>, String> {
@@ -238,7 +261,7 @@ async fn choose_workspace(app: tauri::AppHandle, reset: bool) -> Result<bool, St
             let mut dialog = app
                 .dialog()
                 .file()
-                .set_title("Select AutoCrafter Workspace");
+                .set_title("Select Course Download Folder");
             let current = workspace.root()?;
             if current.is_dir() {
                 dialog = dialog.set_directory(current);
@@ -248,10 +271,23 @@ async fn choose_workspace(app: tauri::AppHandle, reset: bool) -> Result<bool, St
             };
             let path = path.into_path().map_err(|err| err.to_string())?;
             let path = path.canonicalize().map_err(|err| err.to_string())?;
-            tempfile::NamedTempFile::new_in(&path)
-                .map_err(|err| format!("Cannot write to {}: {err}", path.display()))?;
-            Some(path)
+            if cfg!(debug_assertions)
+                && workspace.default_root.parent() == Some(path.as_path())
+                && workspace
+                    .default_root
+                    .file_name()
+                    .is_some_and(|name| name == "courses")
+            {
+                None
+            } else {
+                Some(path)
+            }
         };
+        let destination = selection.as_ref().unwrap_or(&workspace.default_root);
+        fs::create_dir_all(destination)
+            .map_err(|err| format!("Cannot create {}: {err}", destination.display()))?;
+        tempfile::NamedTempFile::new_in(destination)
+            .map_err(|err| format!("Cannot write to {}: {err}", destination.display()))?;
         let data = serde_json::to_vec(&selection).map_err(|err| err.to_string())?;
         let mut root = workspace
             .root
@@ -307,22 +343,7 @@ fn move_downloads(root: &Path, profiles: &[Profile], restore: bool) -> Result<()
     if !real_directory(&archive)? {
         fs::create_dir(&archive).map_err(|err| err.to_string())?;
     }
-    for (index, (from, to)) in moves.iter().enumerate() {
-        if let Err(err) = fs::rename(from, to) {
-            for (old, new) in moves[..index].iter().rev() {
-                fs::rename(new, old).map_err(|rollback| {
-                    format!(
-                        "Could not move {}: {err}. Restore {} manually from {}: {rollback}",
-                        from.display(),
-                        old.display(),
-                        new.display()
-                    )
-                })?;
-            }
-            return Err(format!("Could not move {}: {err}", from.display()));
-        }
-    }
-    Ok(())
+    storage::relocate(&moves)
 }
 
 #[tauri::command]
@@ -482,23 +503,15 @@ fn workspace_status(workspace: State<Workspace>, profile: &str) -> Result<Worksp
 }
 
 #[tauri::command]
-fn read_stage(workspace: State<Workspace>, profile: &str, slug: &str) -> Result<String, String> {
-    let profile = workspace.profile(profile)?;
-    let stage = profile
-        .course
-        .tracks
-        .iter()
-        .flat_map(|track| &track.stages)
-        .find(|stage| stage.slug == slug)
-        .ok_or("Unknown stage.")?;
-    let path = profile
-        .upstream_dir(&workspace.root()?)
-        .join(&profile.course.repository)
-        .join("stage_descriptions")
-        .join(&stage.file);
-    fs::read_to_string(path)
-        .map(|markdown| instructions(&markdown, &profile.language.id))
-        .map_err(|err| format!("Could not open stage instructions: {err}"))
+fn read_stage(
+    workspace: State<Workspace>,
+    profile: &str,
+    slug: &str,
+    locale: &str,
+) -> Result<translations::StageText, String> {
+    let root = workspace.root()?;
+    let profile = workspace.profile_at(&root, profile)?;
+    translations::read(&root, &profile, profile.stage(slug)?, locale)
 }
 
 // The upstream descriptions use standalone template sections for language-specific paragraphs.
@@ -590,13 +603,8 @@ fn open_reference(url: &str) -> Result<(), String> {
     if url.scheme() != "https" || url.host().is_none() {
         return Err("Only HTTPS course references can be opened.".into());
     }
-    Command::new("/usr/bin/open")
-        .arg(url.as_str())
-        .status()
-        .map_err(|err| err.to_string())?
-        .success()
-        .then_some(())
-        .ok_or_else(|| "Could not open the reference in your browser.".into())
+    open::that_detached(url.as_str())
+        .map_err(|err| format!("Could not open the reference in your browser: {err}"))
 }
 
 #[tauri::command]
@@ -605,13 +613,7 @@ fn open_workspace(workspace: State<Workspace>, profile: &str) -> Result<(), Stri
     if !path.is_dir() {
         return Err("Download this workspace first.".into());
     }
-    Command::new("/usr/bin/open")
-        .arg(path)
-        .status()
-        .map_err(|err| err.to_string())?
-        .success()
-        .then_some(())
-        .ok_or_else(|| "Could not open workspace folder.".into())
+    open::that_detached(path).map_err(|err| format!("Could not open workspace folder: {err}"))
 }
 
 struct ScriptResult {
@@ -626,27 +628,36 @@ fn run_script(
     args: &[&str],
     log: Channel<String>,
 ) -> Result<ScriptResult, String> {
-    let build = root.join(".build");
-    fs::create_dir_all(&build).map_err(|err| err.to_string())?;
-    let mut child = Command::new("/usr/bin/lockf")
-        .args(["-k", "-t", "0"])
-        .arg(build.join("workspace.lock"))
-        .arg("/bin/sh")
+    let _lock = platform::lock_workspace(root)?;
+    let checkout = platform::checkout_path(root, &profile.upstream_dir(root))?;
+    let (mut command, shell_root) = platform::shell(root)?;
+    let bootstrap = r#"exec 2>&1
+export AUTOCRAFTER_UPSTREAM_DIR="$1/$2"
+export AUTOCRAFTER_TESTER_REVISION="$3"
+workspace=$1
+shift 3
+set -- "$workspace" "$@"
+"#;
+    let mut child = command
         .arg("-c")
-        .arg(format!("exec 2>&1\n{COURSE_TOOLS}\n{script}"))
+        .arg(format!("{bootstrap}\n{COURSE_TOOLS}\n{script}"))
         .arg("autocrafter")
-        .arg(root)
+        .arg(shell_root)
+        .arg(checkout)
+        .arg(&profile.course.tester_revision)
         .args(args)
-        .env("AUTOCRAFTER_UPSTREAM_DIR", profile.upstream_dir(root))
-        .env(
-            "AUTOCRAFTER_TESTER_REVISION",
-            &profile.course.tester_revision,
-        )
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .spawn()
         .map_err(|err| format!("Could not start the workspace command: {err}"))?;
     let output = child.stdout.take().expect("stdout is piped");
+    let mut errors = child.stderr.take().expect("stderr is piped");
+    let errors = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = errors.read_to_end(&mut bytes);
+        bytes
+    });
     let mut reader = BufReader::new(output);
     let mut line = Vec::new();
     let mut completed_stages = Vec::new();
@@ -655,6 +666,7 @@ fn run_script(
             Ok(0) => break,
             Ok(_) => {
                 let text = String::from_utf8_lossy(&line);
+                let text = platform::plain_output(&text);
                 if let Some(number) = text
                     .trim()
                     .strip_prefix("[stage-")
@@ -669,17 +681,22 @@ fn run_script(
             Err(err) => {
                 let _ = child.kill();
                 let _ = child.wait();
+                let _ = errors.join();
                 return Err(format!("Could not read command output: {err}"));
             }
         }
     }
-    child
-        .wait()
-        .map(|status| ScriptResult {
-            passed: status.success(),
-            completed_stages,
-        })
-        .map_err(|err| err.to_string())
+    let status = child.wait().map_err(|err| err.to_string())?;
+    if let Ok(bytes) = errors.join() {
+        let message = platform::command_error(&bytes);
+        if !message.trim().is_empty() {
+            let _ = log.send(message);
+        }
+    }
+    Ok(ScriptResult {
+        passed: status.success(),
+        completed_stages,
+    })
 }
 
 #[tauri::command]
@@ -780,24 +797,62 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            let default_root = if let Some(path) = std::env::var_os("AUTOCRAFTER_WORKSPACE") {
-                std::path::absolute(path)?
+            let courses: Vec<Course> = serde_json::from_str(CATALOG)?;
+            let project = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .parent()
+                .expect("project directory");
+            let override_root = std::env::var_os("AUTOCRAFTER_WORKSPACE")
+                .map(std::path::absolute)
+                .transpose()?;
+            let uses_dev_default = cfg!(debug_assertions)
+                && override_root.as_ref().is_none_or(|path| {
+                    path == project
+                        || path
+                            .canonicalize()
+                            .is_ok_and(|canonical| canonical == project)
+                });
+            let (default_root, legacy_root) = if uses_dev_default {
+                (project.join("courses"), Some(project.to_path_buf()))
+            } else if let Some(path) = override_root {
+                (path, None)
             } else {
-                app.path().app_data_dir()?.join("workspace")
+                (
+                    platform::default_installed_courses(&app.path().app_data_dir()?)?,
+                    Some(app.path().app_data_dir()?.join("workspace")),
+                )
             };
             let settings = app.path().app_config_dir()?.join("workspace.json");
-            let root = match fs::read_to_string(&settings) {
+            let custom = match fs::read_to_string(&settings) {
                 Ok(data) => serde_json::from_str::<Option<PathBuf>>(&data)?
-                    .filter(|path| path.is_absolute())
-                    .unwrap_or_else(|| default_root.clone()),
-                Err(err) if err.kind() == std::io::ErrorKind::NotFound => default_root.clone(),
+                    .filter(|path| path.is_absolute()),
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
                 Err(err) => return Err(err.into()),
             };
+            let root = if let Some(legacy) = legacy_root.as_ref().filter(|legacy| {
+                custom
+                    .as_ref()
+                    .is_none_or(|path| path == *legacy || path == &default_root)
+            }) {
+                match storage::migrate(legacy, &default_root, &courses) {
+                    Ok(()) => default_root.clone(),
+                    Err(err) => {
+                        eprintln!("Could not migrate existing courses: {err}");
+                        if cfg!(debug_assertions) {
+                            default_root.clone()
+                        } else {
+                            legacy.clone()
+                        }
+                    }
+                }
+            } else {
+                custom.unwrap_or_else(|| default_root.clone())
+            };
+            app.manage(llm::Llm::new(settings.with_file_name("llm.json")));
             app.manage(Workspace {
                 root: Mutex::new(root),
                 default_root,
                 settings,
-                courses: serde_json::from_str(CATALOG)?,
+                courses,
                 operation: Mutex::new(()),
             });
             Ok(())
@@ -811,6 +866,13 @@ fn main() {
             workspace_status,
             open_workspace,
             read_stage,
+            translations::sync_course_language,
+            translations::translate_stage,
+            llm::llm_settings,
+            llm::save_llm_provider,
+            llm::remove_llm_provider,
+            llm::fetch_llm_models,
+            llm::set_document_translation,
             read_source,
             save_source,
             create_source,
@@ -931,6 +993,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn removal_rejects_symlinked_starters_without_moving_other_profiles() {
         let workspace = workspace();
