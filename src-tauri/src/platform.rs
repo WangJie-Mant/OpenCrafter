@@ -51,9 +51,81 @@ pub(crate) fn default_installed_courses(data_dir: &Path) -> std::io::Result<Path
 
 pub(crate) fn plain_output(line: &str) -> Cow<'_, str> {
     static TERMINAL_CONTROL: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"\x1b\[[0-?]*[ -/]*[@-~]").expect("valid terminal control pattern")
+        Regex::new(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))")
+            .expect("valid terminal control pattern")
     });
     TERMINAL_CONTROL.replace_all(line, "")
+}
+
+pub(crate) fn log_line(line: &str) -> Cow<'_, str> {
+    let (text, newline) = line.strip_suffix('\n').map_or((line, false), |text| {
+        (text.strip_suffix('\r').unwrap_or(text), true)
+    });
+    let frame = text
+        .rsplit('\r')
+        .find(|frame| !frame.is_empty())
+        .unwrap_or("");
+    let frame = plain_output(frame);
+    if newline {
+        let mut frame = frame.into_owned();
+        frame.push('\n');
+        Cow::Owned(frame)
+    } else {
+        frame
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct CargoWarnings {
+    prefix: &'static str,
+    unused_dependencies: Vec<String>,
+}
+
+impl CargoWarnings {
+    pub(crate) fn take_summary(&mut self) -> Option<String> {
+        if self.unused_dependencies.is_empty() {
+            return None;
+        }
+        let names = self.unused_dependencies.join(", ");
+        self.unused_dependencies.clear();
+        Some(format!(
+            "{}warning: unused Cargo dependencies: {names}\n",
+            self.prefix
+        ))
+    }
+
+    pub(crate) fn collects(&mut self, line: &str) -> bool {
+        const PROGRAM: &str = "[your_program] ";
+        let (prefix, text) = line
+            .strip_prefix(PROGRAM)
+            .map_or(("", line), |text| (PROGRAM, text));
+        if !self.unused_dependencies.is_empty() && self.prefix != prefix {
+            return false;
+        }
+        let text = text.trim();
+        if let Some(name) = text
+            .strip_prefix("warning: unused dependency `")
+            .and_then(|value| value.strip_suffix('`'))
+            .filter(|name| {
+                !name.is_empty()
+                    && name
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+            })
+        {
+            self.prefix = prefix;
+            self.unused_dependencies.push(name.to_owned());
+            return true;
+        }
+        // Cargo reports the span in the manifest and a dependency-specific fix.
+        !self.unused_dependencies.is_empty()
+            && (text.starts_with("--> ")
+                || text.starts_with("help: consider removing the dependency on `")
+                || text.starts_with("= note: `cargo::unused_dependencies` ")
+                || text.split_once('|').is_some_and(|(gutter, _)| {
+                    gutter.trim().bytes().all(|byte| byte.is_ascii_digit())
+                }))
+    }
 }
 
 pub(crate) fn command_error(bytes: &[u8]) -> String {
@@ -162,6 +234,49 @@ mod tests {
     fn strips_color_codes_from_tester_progress() {
         let line = "\x1b[33m[stage-1] \x1b[0m\x1b[92mTest passed.\x1b[0m\n";
         assert_eq!(plain_output(line), "[stage-1] Test passed.\n");
+    }
+
+    #[test]
+    fn keeps_only_the_final_carriage_return_frame_and_normalizes_crlf() {
+        assert_eq!(
+            log_line("\r\x1b[KBuilding 1/15\r\x1b[KBuilding 2/15\r\x1b[KCompiling syn\r\n"),
+            "Compiling syn\n"
+        );
+        assert_eq!(
+            log_line("\x1b]9;4;0\x07[stage-1] Test passed.\r\n"),
+            "[stage-1] Test passed.\n"
+        );
+        assert_eq!(
+            log_line("actual error without a final newline"),
+            "actual error without a final newline"
+        );
+    }
+
+    #[test]
+    fn condenses_only_unused_dependency_warnings() {
+        let mut cargo = CargoWarnings::default();
+        assert!(cargo.collects("warning: unused dependency `anyhow`\n"));
+        assert!(cargo.collects(" --> Cargo.toml:9:1\n"));
+        assert!(cargo.collects("  9 | anyhow = \"1.0\"\n"));
+        assert!(
+            cargo.collects("  = note: `cargo::unused_dependencies` is set to `warn` by default\n")
+        );
+        assert!(cargo.collects("help: consider removing the dependency on `anyhow`\n"));
+        assert!(cargo.collects("warning: unused dependency `bytes`\n"));
+        assert!(!cargo.collects("error: compiler failure\n"));
+        assert_eq!(
+            cargo.take_summary().as_deref(),
+            Some("warning: unused Cargo dependencies: anyhow, bytes\n")
+        );
+        assert!(!cargo.collects("warning: unused variable: `local`\n"));
+        assert!(!cargo.collects("error: unused dependency `test`\n"));
+        assert!(cargo.collects("[your_program] warning: unused dependency `anyhow`\n"));
+        assert!(cargo.collects("[your_program]  --> Cargo.toml:9:1\n"));
+        assert!(!cargo.collects("[your_program] error: a real build error\n"));
+        assert_eq!(
+            cargo.take_summary().as_deref(),
+            Some("[your_program] warning: unused Cargo dependencies: anyhow\n")
+        );
     }
 
     #[test]

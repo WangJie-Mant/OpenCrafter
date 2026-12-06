@@ -661,12 +661,26 @@ set -- "$workspace" "$@"
     let mut reader = BufReader::new(output);
     let mut line = Vec::new();
     let mut completed_stages = Vec::new();
+    let mut cargo = (script == RUN_SCRIPT && profile.language.id == "rust")
+        .then(platform::CargoWarnings::default);
     loop {
+        line.clear();
         match reader.read_until(b'\n', &mut line) {
             Ok(0) => break,
             Ok(_) => {
                 let text = String::from_utf8_lossy(&line);
-                let text = platform::plain_output(&text);
+                let text = platform::log_line(&text);
+                if let Some(cargo) = &mut cargo {
+                    if cargo.collects(&text) {
+                        continue;
+                    }
+                    if let Some(summary) = cargo.take_summary() {
+                        let _ = log.send(summary);
+                        if cargo.collects(&text) {
+                            continue;
+                        }
+                    }
+                }
                 if let Some(number) = text
                     .trim()
                     .strip_prefix("[stage-")
@@ -676,7 +690,6 @@ set -- "$workspace" "$@"
                     completed_stages.push(number);
                 }
                 let _ = log.send(text.into_owned());
-                line.clear();
             }
             Err(err) => {
                 let _ = child.kill();
@@ -685,6 +698,9 @@ set -- "$workspace" "$@"
                 return Err(format!("Could not read command output: {err}"));
             }
         }
+    }
+    if let Some(summary) = cargo.and_then(|mut warnings| warnings.take_summary()) {
+        let _ = log.send(summary);
     }
     let status = child.wait().map_err(|err| err.to_string())?;
     if let Ok(bytes) = errors.join() {

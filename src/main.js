@@ -810,10 +810,7 @@ async function selectStage(slug, trackId) {
     model.course.tracks.find((item) =>
       item.stages.some((stage) => stage.slug === slug),
     );
-  if (!ownerTrack) return;
-
-  const index = ownerTrack.stages.findIndex((stage) => stage.slug === slug);
-  if (index < 0) return;
+  if (!ownerTrack?.stages.some((stage) => stage.slug === slug)) return;
 
   model.track = ownerTrack.id;
   model.stages = ownerTrack.stages;
@@ -823,14 +820,9 @@ async function selectStage(slug, trackId) {
 
   renderNavigation();
   updateStageCounter();
-
-  const stage = ownerTrack.stages[index];
-  byId('stage-title').textContent = stage.title;
-  byId('description').textContent = t('editor.loadingInstructions');
-  byId('instructions-article').scrollTop = 0;
+  updateControls();
 
   await loadStageInstructions();
-  updateControls();
 }
 
 const courseLocale = () =>
@@ -848,15 +840,16 @@ function lessonContext() {
     profile,
     slug,
     locale,
+    workspaceRoot,
     key: JSON.stringify([workspaceRoot, profile, slug, locale]),
   };
 }
 
 function updateStageTranslation() {
   const context = lessonContext();
-  const lesson =
-    displayedLesson?.key === context.key ? displayedLesson.content : null;
-  const fallback = lesson && lesson.language !== context.locale;
+  const lesson = displayedLesson?.content;
+  const isCurrent = displayedLesson?.key === context.key;
+  const fallback = lesson && lesson.language !== displayedLesson.locale;
   const canTranslate =
     model.llmTranslation && (fallback || lesson?.machineTranslated);
   const note = byId('stage-language-note');
@@ -864,15 +857,16 @@ function updateStageTranslation() {
   const error = byId('stage-translation-error');
 
   note.hidden = !fallback && !lesson?.machineTranslated;
-  note.textContent = lesson?.machineTranslated
+  const noteText = lesson?.machineTranslated
     ? t('llm.machineTranslation')
     : t(
         canTranslate
           ? 'llm.englishOriginal'
           : 'editor.configureTranslationHint',
       );
+  if (note.textContent !== noteText) note.textContent = noteText;
   action.hidden = !canTranslate;
-  action.disabled = Boolean(translatingLesson);
+  action.disabled = Boolean(translatingLesson) || !isCurrent;
   action.textContent = t(
     translatingLesson === context.key
       ? 'llm.translatingStage'
@@ -882,28 +876,51 @@ function updateStageTranslation() {
   );
   byId('stage-language-controls').hidden = note.hidden && action.hidden;
   error.textContent =
-    translationError?.key === context.key ? translationError.message : '';
+    isCurrent && translationError?.key === context.key
+      ? translationError.message
+      : '';
   error.hidden = !error.textContent;
 }
 
 function displayLesson(context, content, renderMarkdown) {
-  displayedLesson = { key: context.key, content };
+  const stageChanged = displayedLesson?.slug !== context.slug;
+  displayedLesson = { ...context, content };
   byId('stage-title').textContent = content.title;
   const description = byId('description');
   description.lang = content.language;
   description.innerHTML = renderMarkdown(content.markdown);
+  description.removeAttribute('aria-busy');
+  if (stageChanged) byId('instructions-article').scrollTop = 0;
   updateStageTranslation();
 }
 
 async function loadStageInstructions() {
   const context = lessonContext();
-  const { profile, slug, locale, key } = context;
+  const { profile, slug, locale, workspaceRoot, key } = context;
   const previous =
     displayedLesson?.key === key ? displayedLesson.content : null;
-  displayedLesson = null;
-  updateStageTranslation();
-  if (!slug || !model.ready) return;
   const request = ++instructionRequest;
+  const description = byId('description');
+  if (!slug || !model.ready) {
+    displayedLesson = null;
+    description.removeAttribute('aria-busy');
+    updateStageTranslation();
+    return;
+  }
+  const title = model.stages.find((stage) => stage.slug === slug)?.title ?? '';
+  // Keep the rendered lesson and its language status together until the next one is ready.
+  if (
+    !displayedLesson ||
+    displayedLesson.profile !== profile ||
+    displayedLesson.workspaceRoot !== workspaceRoot ||
+    displayedLesson.locale !== locale
+  ) {
+    displayedLesson = null;
+    byId('stage-title').textContent = title;
+    description.textContent = t('editor.loadingInstructions');
+  }
+  description.setAttribute('aria-busy', 'true');
+  updateStageTranslation();
   const current = () =>
     request === instructionRequest && lessonContext().key === key;
   try {
@@ -921,7 +938,14 @@ async function loadStageInstructions() {
       );
     }
   } catch (error) {
-    if (current()) byId('description').textContent = String(error);
+    if (current()) {
+      displayedLesson = null;
+      byId('stage-title').textContent = title;
+      description.textContent = String(error);
+      description.removeAttribute('aria-busy');
+      byId('instructions-article').scrollTop = 0;
+      updateStageTranslation();
+    }
   }
 }
 

@@ -17,6 +17,10 @@ workspace=$(CDPATH='' cd -- "$workspace" && pwd)
 course_path "$workspace"
 check_runtimes go "$@"
 export GOTOOLCHAIN=auto
+if [ ! -t 2 ]; then
+  # Propagate through the tester to the starter's own Cargo invocation.
+  export CARGO_TERM_PROGRESS_WHEN=never
+fi
 
 upstream=${AUTOCRAFTER_UPSTREAM_DIR:-"$workspace/upstream"}
 export TESTER_DIR="$upstream/$tester_repo"
