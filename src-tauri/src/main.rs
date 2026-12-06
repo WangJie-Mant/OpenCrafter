@@ -1,3 +1,5 @@
+mod upstream;
+
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -7,18 +9,22 @@ use std::{
     sync::Mutex,
 };
 use tauri::{ipc::Channel, Manager, State};
+use tauri_plugin_dialog::DialogExt;
 
 const CATALOG: &str = include_str!("../../courses/catalog.json");
+const COURSE_TOOLS: &str = include_str!("../../scripts/course-tools.sh");
 const SETUP_SCRIPT: &str = include_str!("../../scripts/setup-course.sh");
 const RUN_SCRIPT: &str = include_str!("../../scripts/run-course.sh");
 
 struct Workspace {
-    root: PathBuf,
+    root: Mutex<PathBuf>,
+    default_root: PathBuf,
+    settings: PathBuf,
     courses: Vec<Course>,
     operation: Mutex<()>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Course {
     id: String,
@@ -28,20 +34,27 @@ struct Course {
     revision: String,
     tester: String,
     tester_revision: String,
-    port: u16,
+    port: Option<u16>,
+    #[serde(default)]
+    aliases: Vec<String>,
     languages: Vec<Language>,
     tracks: Vec<Track>,
+    #[serde(default)]
+    upstream: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    unavailable: Vec<String>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 struct Language {
     id: String,
     title: String,
     extension: String,
     entry: String,
+    runtime: Vec<String>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 struct Track {
     id: String,
     title: String,
@@ -49,52 +62,99 @@ struct Track {
     stages: Vec<Stage>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 struct Stage {
     slug: String,
     title: String,
     file: String,
 }
 
-struct Profile<'a> {
+struct Profile {
     id: String,
-    course: &'a Course,
-    language: &'a Language,
+    course: Course,
+    language: Language,
 }
 
 impl Workspace {
-    fn profile(&self, id: &str) -> Result<Profile<'_>, String> {
-        self.courses
+    fn root(&self) -> Result<PathBuf, String> {
+        self.root
+            .lock()
+            .map(|root| root.clone())
+            .map_err(|_| "Workspace selection unavailable.".into())
+    }
+
+    fn courses(&self, root: &Path) -> Result<Vec<Course>, String> {
+        upstream::load_manifests(root, &self.courses)
+    }
+
+    fn profile(&self, id: &str) -> Result<Profile, String> {
+        self.courses(&self.root()?)?
             .iter()
             .find_map(|course| {
                 course.languages.iter().find_map(|language| {
-                    let key = format!("{}-{}", course.id, language.id);
-                    (key == id).then_some(Profile {
-                        id: key,
-                        course,
-                        language,
-                    })
+                    (format!("{}-{}", course.id, language.id) == id)
+                        .then(|| Profile::new(course, language))
                 })
             })
             .ok_or_else(|| "Unknown course or language.".into())
     }
+
+    fn has_workspace(&self, root: &Path, course: &Course) -> bool {
+        course.languages.iter().any(|language| {
+            let profile = Profile::new(course, language);
+            [
+                profile.directory(root),
+                profile.directory(&root.join(".removed-courses")),
+            ]
+            .iter()
+            .any(|path| fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_dir()))
+        })
+    }
 }
 
-impl Profile<'_> {
+impl Profile {
+    fn new(course: &Course, language: &Language) -> Self {
+        Self {
+            id: format!("{}-{}", course.id, language.id),
+            course: course.clone(),
+            language: language.clone(),
+        }
+    }
+
+    fn upstream_dir(&self, root: &Path) -> PathBuf {
+        if self.course.upstream {
+            root.join(".autocrafter")
+                .join("checkouts")
+                .join(&self.course.id)
+                .join(format!(
+                    "{}-{}",
+                    self.course.revision, self.course.tester_revision
+                ))
+        } else {
+            root.join("upstream")
+        }
+    }
+
     fn directory(&self, root: &Path) -> PathBuf {
         root.join(&self.id)
+    }
+
+    fn downloaded(&self, root: &Path) -> bool {
+        let path = self.directory(root);
+        fs::symlink_metadata(&path).is_ok_and(|data| data.is_dir())
+            && path.join("your_program.sh").is_file()
     }
 
     fn ready(&self, root: &Path) -> bool {
         self.directory(root).join(&self.language.entry).is_file()
             && self.directory(root).join("your_program.sh").is_file()
-            && root
-                .join("upstream")
+            && self
+                .upstream_dir(root)
                 .join(&self.course.repository)
                 .join("course-definition.yml")
                 .is_file()
-            && root
-                .join("upstream")
+            && self
+                .upstream_dir(root)
                 .join(&self.course.tester)
                 .join("go.mod")
                 .is_file()
@@ -134,24 +194,170 @@ impl Profile<'_> {
 struct Catalog<'a> {
     courses: &'a [Course],
     installed: Vec<String>,
+    archived: Vec<String>,
+    root: String,
 }
 
 #[tauri::command]
 fn course_catalog(workspace: State<Workspace>) -> Result<serde_json::Value, String> {
+    let root = workspace.root()?;
     let mut installed = Vec::new();
-    for course in &workspace.courses {
+    let mut archived = Vec::new();
+    let courses = workspace.courses(&root)?;
+    for course in &courses {
         for language in &course.languages {
-            let id = format!("{}-{}", course.id, language.id);
-            if workspace.profile(&id)?.ready(&workspace.root) {
-                installed.push(id);
+            let profile = Profile::new(course, language);
+            if profile.downloaded(&root) {
+                installed.push(profile.id.clone());
+            }
+            if profile.downloaded(&root.join(".removed-courses")) {
+                archived.push(profile.id);
             }
         }
     }
     serde_json::to_value(Catalog {
-        courses: &workspace.courses,
+        courses: &courses,
         installed,
+        archived,
+        root: root.display().to_string(),
     })
     .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+async fn choose_workspace(app: tauri::AppHandle, reset: bool) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let workspace = app.state::<Workspace>();
+        let _operation = workspace
+            .operation
+            .try_lock()
+            .map_err(|_| "A workspace operation is running.")?;
+        let selection = if reset {
+            None
+        } else {
+            let mut dialog = app
+                .dialog()
+                .file()
+                .set_title("Select AutoCrafter Workspace");
+            let current = workspace.root()?;
+            if current.is_dir() {
+                dialog = dialog.set_directory(current);
+            }
+            let Some(path) = dialog.blocking_pick_folder() else {
+                return Ok(false);
+            };
+            let path = path.into_path().map_err(|err| err.to_string())?;
+            let path = path.canonicalize().map_err(|err| err.to_string())?;
+            tempfile::NamedTempFile::new_in(&path)
+                .map_err(|err| format!("Cannot write to {}: {err}", path.display()))?;
+            Some(path)
+        };
+        let data = serde_json::to_vec(&selection).map_err(|err| err.to_string())?;
+        let mut root = workspace
+            .root
+            .lock()
+            .map_err(|_| "Workspace selection unavailable.")?;
+        let directory = workspace
+            .settings
+            .parent()
+            .ok_or("Missing settings directory.")?;
+        fs::create_dir_all(directory).map_err(|err| err.to_string())?;
+        write_file(&workspace.settings, &data)?;
+        *root = selection.unwrap_or_else(|| workspace.default_root.clone());
+        Ok(true)
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
+fn real_directory(path: &Path) -> Result<bool, String> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_dir() => Ok(true),
+        Ok(_) => Err(format!(
+            "Expected a regular directory at {}.",
+            path.display()
+        )),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(err) => Err(err.to_string()),
+    }
+}
+
+fn move_downloads(root: &Path, profiles: &[Profile], restore: bool) -> Result<(), String> {
+    let archive = root.join(".removed-courses");
+    if restore && !real_directory(&archive)? {
+        return Err("No removed course to restore.".into());
+    }
+    let mut moves = Vec::new();
+    for profile in profiles {
+        let active = profile.directory(root);
+        let removed = archive.join(&profile.id);
+        let (from, to) = if restore {
+            (removed, active)
+        } else {
+            (active, removed)
+        };
+        if !real_directory(&from)? || !from.join("your_program.sh").is_file() {
+            return Err(format!("No downloaded starter at {}.", from.display()));
+        }
+        if real_directory(&to)? {
+            return Err(format!("A workspace already exists at {}.", to.display()));
+        }
+        moves.push((from, to));
+    }
+    if !real_directory(&archive)? {
+        fs::create_dir(&archive).map_err(|err| err.to_string())?;
+    }
+    for (index, (from, to)) in moves.iter().enumerate() {
+        if let Err(err) = fs::rename(from, to) {
+            for (old, new) in moves[..index].iter().rev() {
+                fs::rename(new, old).map_err(|rollback| {
+                    format!(
+                        "Could not move {}: {err}. Restore {} manually from {}: {rollback}",
+                        from.display(),
+                        old.display(),
+                        new.display()
+                    )
+                })?;
+            }
+            return Err(format!("Could not move {}: {err}", from.display()));
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn manage_download(
+    workspace: State<Workspace>,
+    course: Option<&str>,
+    profile: Option<&str>,
+    restore: bool,
+) -> Result<(), String> {
+    let _operation = workspace
+        .operation
+        .try_lock()
+        .map_err(|_| "A workspace operation is running.")?;
+    let root = workspace.root()?;
+    let profiles = match (course, profile, restore) {
+        (None, Some(id), _) => vec![workspace.profile(id)?],
+        (Some(id), None, false) => {
+            let courses = workspace.courses(&root)?;
+            let course = courses
+                .iter()
+                .find(|course| course.id == id)
+                .ok_or("Unknown course.")?;
+            course
+                .languages
+                .iter()
+                .map(|language| Profile::new(course, language))
+                .filter(|profile| profile.downloaded(&root))
+                .collect()
+        }
+        _ => return Err("Choose a course or a language workspace.".into()),
+    };
+    if profiles.is_empty() {
+        return Err("This course has no downloaded workspaces.".into());
+    }
+    move_downloads(&root, &profiles, restore)
 }
 
 #[derive(Serialize)]
@@ -201,7 +407,10 @@ fn write_file(path: &Path, content: &[u8]) -> Result<(), String> {
 
 fn source_dir(root: &Path, profile: &Profile) -> Result<PathBuf, String> {
     let canonical_root = root.canonicalize().map_err(|err| err.to_string())?;
-    let relative = Path::new(&profile.id).join("app");
+    let parent = Path::new(&profile.language.entry)
+        .parent()
+        .ok_or("Missing source folder.")?;
+    let relative = Path::new(&profile.id).join(parent);
     let directory = root
         .join(&relative)
         .canonicalize()
@@ -209,7 +418,7 @@ fn source_dir(root: &Path, profile: &Profile) -> Result<PathBuf, String> {
     if directory == canonical_root.join(&relative) {
         Ok(directory)
     } else {
-        Err("The app directory must be inside this workspace.".into())
+        Err("The source directory must be inside this workspace.".into())
     }
 }
 
@@ -257,7 +466,7 @@ fn source_files(root: &Path, profile: &Profile) -> Result<Vec<String>, String> {
 
 #[tauri::command]
 fn workspace_status(workspace: State<Workspace>, profile: &str) -> Result<WorkspaceStatus, String> {
-    let root = &workspace.root;
+    let root = &workspace.root()?;
     let profile = workspace.profile(profile)?;
     let ready = profile.ready(root);
     Ok(WorkspaceStatus {
@@ -282,9 +491,8 @@ fn read_stage(workspace: State<Workspace>, profile: &str, slug: &str) -> Result<
         .flat_map(|track| &track.stages)
         .find(|stage| stage.slug == slug)
         .ok_or("Unknown stage.")?;
-    let path = workspace
-        .root
-        .join("upstream")
+    let path = profile
+        .upstream_dir(&workspace.root()?)
         .join(&profile.course.repository)
         .join("stage_descriptions")
         .join(&stage.file);
@@ -326,7 +534,7 @@ fn instructions(markdown: &str, language: &str) -> String {
 #[tauri::command]
 fn read_source(workspace: State<Workspace>, profile: &str, name: &str) -> Result<String, String> {
     fs::read_to_string(source_path(
-        &workspace.root,
+        &workspace.root()?,
         &workspace.profile(profile)?,
         name,
     )?)
@@ -345,7 +553,7 @@ fn save_source(
         .operation
         .try_lock()
         .map_err(|_| "A workspace operation is running.")?;
-    let path = source_path(&workspace.root, &workspace.profile(profile)?, name)?;
+    let path = source_path(&workspace.root()?, &workspace.profile(profile)?, name)?;
     let current = fs::read_to_string(&path).map_err(|err| err.to_string())?;
     if current != expected {
         return Err("This file changed on disk. Copy your edits before reopening it.".into());
@@ -362,7 +570,7 @@ fn create_source(workspace: State<Workspace>, profile: &str, name: &str) -> Resu
     if name.ends_with("_test.go") || name.starts_with('_') {
         return Err("Choose a filename for a regular source file.".into());
     }
-    let path = source_path(&workspace.root, &workspace.profile(profile)?, name)?;
+    let path = source_path(&workspace.root()?, &workspace.profile(profile)?, name)?;
     let mut file = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -393,7 +601,7 @@ fn open_reference(url: &str) -> Result<(), String> {
 
 #[tauri::command]
 fn open_workspace(workspace: State<Workspace>, profile: &str) -> Result<(), String> {
-    let path = workspace.profile(profile)?.directory(&workspace.root);
+    let path = workspace.profile(profile)?.directory(&workspace.root()?);
     if !path.is_dir() {
         return Err("Download this workspace first.".into());
     }
@@ -413,6 +621,7 @@ struct ScriptResult {
 
 fn run_script(
     root: &Path,
+    profile: &Profile,
     script: &str,
     args: &[&str],
     log: Channel<String>,
@@ -424,10 +633,15 @@ fn run_script(
         .arg(build.join("workspace.lock"))
         .arg("/bin/sh")
         .arg("-c")
-        .arg(format!("exec 2>&1\n{script}"))
+        .arg(format!("exec 2>&1\n{COURSE_TOOLS}\n{script}"))
         .arg("autocrafter")
         .arg(root)
         .args(args)
+        .env("AUTOCRAFTER_UPSTREAM_DIR", profile.upstream_dir(root))
+        .env(
+            "AUTOCRAFTER_TESTER_REVISION",
+            &profile.course.tester_revision,
+        )
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .spawn()
@@ -481,8 +695,8 @@ async fn prepare_workspace(
             .try_lock()
             .map_err(|_| "A workspace operation is running.")?;
         let profile = workspace.profile(&profile)?;
-        let course = profile.course;
-        let args = [
+        let course = &profile.course;
+        let mut args = vec![
             course.repository.as_str(),
             &course.revision,
             &course.tester,
@@ -491,7 +705,12 @@ async fn prepare_workspace(
             &profile.language.id,
             &profile.language.entry,
         ];
-        if run_script(&workspace.root, SETUP_SCRIPT, &args, log)?.passed {
+        args.extend(profile.language.runtime.iter().map(String::as_str));
+        let root = workspace.root()?;
+        if profile.downloaded(&root.join(".removed-courses")) && !profile.downloaded(&root) {
+            return Err("Restore this removed workspace from the course library.".into());
+        }
+        if run_script(&root, &profile, SETUP_SCRIPT, &args, log)?.passed {
             Ok(())
         } else {
             Err("Setup failed. See the output for details.".into())
@@ -526,18 +745,16 @@ async fn run_stage(
             })
             .collect();
         let json = serde_json::to_string(&cases).map_err(|err| err.to_string())?;
-        let mut completed = read_progress(&workspace.root, &profile.id)?;
-        let result = run_script(
-            &workspace.root,
-            RUN_SCRIPT,
-            &[
-                &profile.course.tester,
-                &profile.id,
-                &profile.course.port.to_string(),
-                &json,
-            ],
-            log,
-        )?;
+        let root = workspace.root()?;
+        let mut completed = read_progress(&root, &profile.id)?;
+        let port = profile
+            .course
+            .port
+            .map(|port| port.to_string())
+            .unwrap_or_default();
+        let mut args = vec![profile.course.tester.as_str(), &profile.id, &port, &json];
+        args.extend(profile.language.runtime.iter().map(String::as_str));
+        let result = run_script(&root, &profile, RUN_SCRIPT, &args, log)?;
         let previous = completed.len();
         for (index, stage) in stages.iter().enumerate() {
             if (result.passed || result.completed_stages.contains(&(index + 1)))
@@ -548,7 +765,7 @@ async fn run_stage(
         }
         if completed.len() != previous {
             let progress = serde_json::to_vec_pretty(&completed).map_err(|err| err.to_string())?;
-            write_file(&progress_path(&workspace.root, &profile.id), &progress)?;
+            write_file(&progress_path(&root, &profile.id), &progress)?;
         }
         Ok(TestResult {
             passed: result.passed,
@@ -561,14 +778,25 @@ async fn run_stage(
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            let root = if let Some(path) = std::env::var_os("AUTOCRAFTER_WORKSPACE") {
+            let default_root = if let Some(path) = std::env::var_os("AUTOCRAFTER_WORKSPACE") {
                 std::path::absolute(path)?
             } else {
                 app.path().app_data_dir()?.join("workspace")
             };
+            let settings = app.path().app_config_dir()?.join("workspace.json");
+            let root = match fs::read_to_string(&settings) {
+                Ok(data) => serde_json::from_str::<Option<PathBuf>>(&data)?
+                    .filter(|path| path.is_absolute())
+                    .unwrap_or_else(|| default_root.clone()),
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => default_root.clone(),
+                Err(err) => return Err(err.into()),
+            };
             app.manage(Workspace {
-                root,
+                root: Mutex::new(root),
+                default_root,
+                settings,
                 courses: serde_json::from_str(CATALOG)?,
                 operation: Mutex::new(()),
             });
@@ -576,6 +804,10 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             course_catalog,
+            upstream::search_upstream,
+            upstream::inspect_upstream,
+            choose_workspace,
+            manage_download,
             workspace_status,
             open_workspace,
             read_stage,
@@ -596,7 +828,9 @@ mod tests {
 
     fn workspace() -> Workspace {
         Workspace {
-            root: PathBuf::new(),
+            root: Mutex::new(PathBuf::new()),
+            default_root: PathBuf::new(),
+            settings: PathBuf::new(),
             courses: serde_json::from_str(CATALOG).expect("valid embedded catalog"),
             operation: Mutex::new(()),
         }
@@ -646,5 +880,73 @@ mod tests {
         let markdown = "shared\n{{#lang_is_python}}\npython\n{{/lang_is_python}}\n{{^lang_is_python}}\nother\n{{/lang_is_python}}";
         assert_eq!(instructions(markdown, "python"), "shared\npython\n");
         assert_eq!(instructions(markdown, "go"), "shared\nother\n");
+    }
+
+    #[test]
+    fn rust_sources_are_read_from_the_starters_actual_directory() {
+        let workspace = workspace();
+        let root = tempfile::tempdir().unwrap();
+        let profile = workspace.profile("redis-rust").unwrap();
+        let sources = profile.directory(root.path()).join("src");
+        fs::create_dir_all(&sources).unwrap();
+        fs::write(sources.join("main.rs"), "fn main() {}").unwrap();
+        fs::write(sources.join("redis.rs"), "").unwrap();
+        assert_eq!(
+            source_files(root.path(), &profile).unwrap(),
+            ["main.rs", "redis.rs"]
+        );
+        assert!(source_path(root.path(), &profile, "../main.rs").is_err());
+    }
+
+    #[test]
+    fn removing_and_restoring_a_course_keeps_files_and_progress() {
+        let workspace = workspace();
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let profiles = [
+            workspace.profile("redis-go").unwrap(),
+            workspace.profile("redis-rust").unwrap(),
+        ];
+        for profile in &profiles {
+            let path = profile.directory(root);
+            fs::create_dir(&path).unwrap();
+            fs::write(path.join("your_program.sh"), "starter").unwrap();
+        }
+        fs::create_dir(root.join(".build")).unwrap();
+        let progress = progress_path(root, &profiles[0].id);
+        fs::write(&progress, "[\"jm1\"]").unwrap();
+
+        move_downloads(root, &profiles, false).unwrap();
+        assert!(profiles.iter().all(|profile| !profile.downloaded(root)));
+        assert!(profiles
+            .iter()
+            .all(|profile| profile.downloaded(&root.join(".removed-courses"))));
+        assert_eq!(read_progress(root, &profiles[0].id).unwrap(), ["jm1"]);
+
+        move_downloads(root, &profiles, true).unwrap();
+        assert!(profiles.iter().all(|profile| profile.downloaded(root)));
+        assert_eq!(
+            fs::read_to_string(profiles[1].directory(root).join("your_program.sh")).unwrap(),
+            "starter"
+        );
+    }
+
+    #[test]
+    fn removal_rejects_symlinked_starters_without_moving_other_profiles() {
+        let workspace = workspace();
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let profiles = [
+            workspace.profile("redis-go").unwrap(),
+            workspace.profile("redis-rust").unwrap(),
+        ];
+        let starter = profiles[0].directory(root);
+        fs::create_dir(&starter).unwrap();
+        fs::write(starter.join("your_program.sh"), "starter").unwrap();
+        std::os::unix::fs::symlink(&starter, profiles[1].directory(root)).unwrap();
+
+        assert!(move_downloads(root, &profiles, false).is_err());
+        assert!(starter.join("your_program.sh").is_file());
+        assert!(!root.join(".removed-courses").exists());
     }
 }

@@ -1116,3 +1116,86 @@ article h1,
     padding: 0 8px;
   }
 }
+
+.course-manager {
+  width: min(620px, calc(100% - 32px));
+  max-height: calc(100vh - 32px);
+  padding: 18px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  overflow: auto;
+}
+
+.course-manager::backdrop {
+  background: rgb(0 0 0 / 55%);
+}
+
+.manager-header,
+.manager-workspace,
+.manager-filter,
+.manager-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.manager-header {
+  justify-content: space-between;
+}
+
+.manager-header h2,
+.manager-course h3 {
+  margin: 0;
+}
+
+.manager-workspace {
+  margin-block: 14px;
+  padding-block: 10px;
+  border-block: 1px solid var(--border);
+}
+
+.manager-workspace div,
+#manager-query {
+  flex: 1;
+  min-width: 130px;
+}
+
+#manager-path {
+  display: block;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+
+.course-manager :is(select, input) {
+  padding: 5px 7px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.manager-course {
+  display: grid;
+  gap: 8px;
+  margin-block-start: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.manager-course :is(p, button) {
+  justify-self: start;
+  margin: 0;
+}
+
+.manager-course p {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+#manager-track-options {
+  margin-block: 10px;
+}

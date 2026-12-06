@@ -9,18 +9,166 @@
     "title": "Build your own Redis",
     "shortName": "Redis",
     "languages": [
-      { "id": "go", "title": "Go", "extension": "go", "entry": "app/main.go" },
       {
-        "id": "python",
-        "title": "Python",
-        "extension": "py",
-        "entry": "app/main.py"
+        "id": "c",
+        "title": "C",
+        "entry": "src/main.c",
+        "extension": "c",
+        "runtime": ["cmake", "vcpkg"]
+      },
+      {
+        "id": "clojure",
+        "title": "Clojure",
+        "entry": "src/redis/core.clj",
+        "extension": "clj",
+        "runtime": ["clj", "java"]
+      },
+      {
+        "id": "cpp",
+        "title": "C++",
+        "entry": "src/main.cpp",
+        "extension": "cpp",
+        "runtime": ["cmake", "vcpkg"]
+      },
+      {
+        "id": "crystal",
+        "title": "Crystal",
+        "entry": "app/main.cr",
+        "extension": "cr",
+        "runtime": ["crystal"]
+      },
+      {
+        "id": "csharp",
+        "title": "C#",
+        "entry": "src/Program.cs",
+        "extension": "cs",
+        "runtime": ["dotnet"]
+      },
+      {
+        "id": "dart",
+        "title": "Dart",
+        "entry": "bin/main.dart",
+        "extension": "dart",
+        "runtime": ["dart"]
+      },
+      {
+        "id": "elixir",
+        "title": "Elixir",
+        "entry": "lib/main.ex",
+        "extension": "ex",
+        "runtime": ["mix"]
+      },
+      {
+        "id": "gleam",
+        "title": "Gleam",
+        "entry": "src/main.gleam",
+        "extension": "gleam",
+        "runtime": ["gleam", "erl"]
+      },
+      {
+        "id": "go",
+        "title": "Go",
+        "entry": "app/main.go",
+        "extension": "go",
+        "runtime": []
+      },
+      {
+        "id": "haskell",
+        "title": "Haskell",
+        "entry": "app/Main.hs",
+        "extension": "hs",
+        "runtime": ["stack"]
+      },
+      {
+        "id": "java",
+        "title": "Java",
+        "entry": "src/main/java/Main.java",
+        "extension": "java",
+        "runtime": ["mvn", "java"]
       },
       {
         "id": "javascript",
         "title": "JavaScript",
+        "entry": "app/main.js",
         "extension": "js",
-        "entry": "app/main.js"
+        "runtime": ["node"]
+      },
+      {
+        "id": "kotlin",
+        "title": "Kotlin",
+        "entry": "app/src/main/kotlin/App.kt",
+        "extension": "kt",
+        "runtime": ["gradle", "java"]
+      },
+      {
+        "id": "ocaml",
+        "title": "OCaml",
+        "entry": "src/main.ml",
+        "extension": "ml",
+        "runtime": ["dune", "ocaml"]
+      },
+      {
+        "id": "odin",
+        "title": "Odin",
+        "entry": "src/main.odin",
+        "extension": "odin",
+        "runtime": ["odin"]
+      },
+      {
+        "id": "php",
+        "title": "PHP",
+        "entry": "app/main.php",
+        "extension": "php",
+        "runtime": ["php"]
+      },
+      {
+        "id": "python",
+        "title": "Python",
+        "entry": "app/main.py",
+        "extension": "py",
+        "runtime": ["uv"]
+      },
+      {
+        "id": "ruby",
+        "title": "Ruby",
+        "entry": "app/main.rb",
+        "extension": "rb",
+        "runtime": ["ruby", "bundle"]
+      },
+      {
+        "id": "rust",
+        "title": "Rust",
+        "entry": "src/main.rs",
+        "extension": "rs",
+        "runtime": ["cargo"]
+      },
+      {
+        "id": "typescript",
+        "title": "TypeScript",
+        "entry": "app/main.ts",
+        "extension": "ts",
+        "runtime": ["bun"]
+      },
+      {
+        "id": "scala",
+        "title": "Scala",
+        "entry": "src/main/scala/codecrafters_redis/App.scala",
+        "extension": "scala",
+        "runtime": ["scala-cli", "java"]
+      },
+      {
+        "id": "swift",
+        "title": "Swift",
+        "entry": "Sources/main.swift",
+        "extension": "swift",
+        "runtime": ["swift"]
+      },
+      {
+        "id": "zig",
+        "title": "Zig",
+        "entry": "src/main.zig",
+        "extension": "zig",
+        "runtime": ["zig"]
       }
     ],
     "tracks": [
@@ -739,18 +887,152 @@
     "title": "Build your own HTTP server",
     "shortName": "HTTP server",
     "languages": [
-      { "id": "go", "title": "Go", "extension": "go", "entry": "app/main.go" },
       {
-        "id": "python",
-        "title": "Python",
-        "extension": "py",
-        "entry": "app/main.py"
+        "id": "c",
+        "title": "C",
+        "entry": "src/main.c",
+        "extension": "c",
+        "runtime": ["cmake", "vcpkg"]
+      },
+      {
+        "id": "clojure",
+        "title": "Clojure",
+        "entry": "src/http_server/core.clj",
+        "extension": "clj",
+        "runtime": ["clj", "java"]
+      },
+      {
+        "id": "cpp",
+        "title": "C++",
+        "entry": "src/main.cpp",
+        "extension": "cpp",
+        "runtime": ["cmake", "vcpkg"]
+      },
+      {
+        "id": "csharp",
+        "title": "C#",
+        "entry": "src/Server.cs",
+        "extension": "cs",
+        "runtime": ["dotnet"]
+      },
+      {
+        "id": "dart",
+        "title": "Dart",
+        "entry": "bin/main.dart",
+        "extension": "dart",
+        "runtime": ["dart"]
+      },
+      {
+        "id": "elixir",
+        "title": "Elixir",
+        "entry": "lib/main.ex",
+        "extension": "ex",
+        "runtime": ["mix"]
+      },
+      {
+        "id": "gleam",
+        "title": "Gleam",
+        "entry": "src/main.gleam",
+        "extension": "gleam",
+        "runtime": ["gleam", "erl"]
+      },
+      {
+        "id": "go",
+        "title": "Go",
+        "entry": "app/main.go",
+        "extension": "go",
+        "runtime": []
+      },
+      {
+        "id": "haskell",
+        "title": "Haskell",
+        "entry": "app/Main.hs",
+        "extension": "hs",
+        "runtime": ["stack"]
+      },
+      {
+        "id": "java",
+        "title": "Java",
+        "entry": "src/main/java/Main.java",
+        "extension": "java",
+        "runtime": ["mvn", "java"]
       },
       {
         "id": "javascript",
         "title": "JavaScript",
+        "entry": "app/main.js",
         "extension": "js",
-        "entry": "app/main.js"
+        "runtime": ["node"]
+      },
+      {
+        "id": "kotlin",
+        "title": "Kotlin",
+        "entry": "app/src/main/kotlin/App.kt",
+        "extension": "kt",
+        "runtime": ["gradle", "java"]
+      },
+      {
+        "id": "odin",
+        "title": "Odin",
+        "entry": "src/main.odin",
+        "extension": "odin",
+        "runtime": ["odin"]
+      },
+      {
+        "id": "ocaml",
+        "title": "OCaml",
+        "entry": "src/main.ml",
+        "extension": "ml",
+        "runtime": ["dune", "ocaml"]
+      },
+      {
+        "id": "php",
+        "title": "PHP",
+        "entry": "app/main.php",
+        "extension": "php",
+        "runtime": ["php"]
+      },
+      {
+        "id": "python",
+        "title": "Python",
+        "entry": "app/main.py",
+        "extension": "py",
+        "runtime": ["uv"]
+      },
+      {
+        "id": "ruby",
+        "title": "Ruby",
+        "entry": "app/main.rb",
+        "extension": "rb",
+        "runtime": ["ruby", "bundle"]
+      },
+      {
+        "id": "rust",
+        "title": "Rust",
+        "entry": "src/main.rs",
+        "extension": "rs",
+        "runtime": ["cargo"]
+      },
+      {
+        "id": "scala",
+        "title": "Scala",
+        "entry": "src/main/scala/codecrafters_http_server/App.scala",
+        "extension": "scala",
+        "runtime": ["scala-cli", "java"]
+      },
+      {
+        "id": "typescript",
+        "title": "TypeScript",
+        "entry": "app/main.ts",
+        "extension": "ts",
+        "runtime": ["bun"]
+      },
+      {
+        "id": "zig",
+        "title": "Zig",
+        "entry": "src/main.zig",
+        "extension": "zig",
+        "runtime": ["zig"]
       }
     ],
     "tracks": [
@@ -834,6 +1116,1130 @@
             "slug": "kh7",
             "title": "Connection closure",
             "file": "http-persistent-connections-03-kh7.md"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "grep",
+    "aliases": ["grip", "regex"],
+    "repository": "build-your-own-grep",
+    "revision": "9eb39c0bb3e444c4a65a165bd89d2b7877067523",
+    "tester": "grep-tester",
+    "testerRevision": "4ee94bdc587814c090bdd365e9096404493bc292",
+    "title": "Build your own grep",
+    "shortName": "grep",
+    "languages": [
+      {
+        "id": "c",
+        "title": "C",
+        "entry": "src/main.c",
+        "extension": "c",
+        "runtime": ["cmake", "vcpkg"]
+      },
+      {
+        "id": "cpp",
+        "title": "C++",
+        "entry": "src/main.cpp",
+        "extension": "cpp",
+        "runtime": ["cmake", "vcpkg"]
+      },
+      {
+        "id": "csharp",
+        "title": "C#",
+        "entry": "src/Program.cs",
+        "extension": "cs",
+        "runtime": ["dotnet"]
+      },
+      {
+        "id": "gleam",
+        "title": "Gleam",
+        "entry": "src/main.gleam",
+        "extension": "gleam",
+        "runtime": ["gleam", "erl"]
+      },
+      {
+        "id": "go",
+        "title": "Go",
+        "entry": "app/main.go",
+        "extension": "go",
+        "runtime": []
+      },
+      {
+        "id": "haskell",
+        "title": "Haskell",
+        "entry": "app/Main.hs",
+        "extension": "hs",
+        "runtime": ["stack"]
+      },
+      {
+        "id": "java",
+        "title": "Java",
+        "entry": "src/main/java/Main.java",
+        "extension": "java",
+        "runtime": ["mvn", "java"]
+      },
+      {
+        "id": "javascript",
+        "title": "JavaScript",
+        "entry": "app/main.js",
+        "extension": "js",
+        "runtime": ["node"]
+      },
+      {
+        "id": "kotlin",
+        "title": "Kotlin",
+        "entry": "app/src/main/kotlin/App.kt",
+        "extension": "kt",
+        "runtime": ["gradle", "java"]
+      },
+      {
+        "id": "odin",
+        "title": "Odin",
+        "entry": "src/main.odin",
+        "extension": "odin",
+        "runtime": ["odin"]
+      },
+      {
+        "id": "php",
+        "title": "PHP",
+        "entry": "app/main.php",
+        "extension": "php",
+        "runtime": ["php"]
+      },
+      {
+        "id": "python",
+        "title": "Python",
+        "entry": "app/main.py",
+        "extension": "py",
+        "runtime": ["uv"]
+      },
+      {
+        "id": "rust",
+        "title": "Rust",
+        "entry": "src/main.rs",
+        "extension": "rs",
+        "runtime": ["cargo"]
+      },
+      {
+        "id": "typescript",
+        "title": "TypeScript",
+        "entry": "app/main.ts",
+        "extension": "ts",
+        "runtime": ["bun"]
+      },
+      {
+        "id": "ruby",
+        "title": "Ruby",
+        "entry": "app/main.rb",
+        "extension": "rb",
+        "runtime": ["ruby", "bundle"]
+      },
+      {
+        "id": "zig",
+        "title": "Zig",
+        "entry": "src/main.zig",
+        "extension": "zig",
+        "runtime": ["zig"]
+      }
+    ],
+    "tracks": [
+      {
+        "id": "base",
+        "title": "Base stages",
+        "prerequisites": [],
+        "stages": [
+          {
+            "slug": "cq2",
+            "title": "Match a literal character",
+            "file": "base-01-cq2.md"
+          },
+          { "slug": "oq2", "title": "Match digits", "file": "base-02-oq2.md" },
+          {
+            "slug": "mr9",
+            "title": "Match word characters",
+            "file": "base-03-mr9.md"
+          },
+          {
+            "slug": "tl6",
+            "title": "Positive Character Groups",
+            "file": "base-04-tl6.md"
+          },
+          {
+            "slug": "rk3",
+            "title": "Negative Character Groups",
+            "file": "base-05-rk3.md"
+          },
+          {
+            "slug": "sh9",
+            "title": "Combining Character Classes",
+            "file": "base-06-sh9.md"
+          },
+          {
+            "slug": "rr8",
+            "title": "Start of string anchor",
+            "file": "base-07-rr8.md"
+          },
+          {
+            "slug": "ao7",
+            "title": "End of string anchor",
+            "file": "base-08-ao7.md"
+          },
+          {
+            "slug": "fz7",
+            "title": "Match one or more times",
+            "file": "base-09-fz7.md"
+          },
+          {
+            "slug": "ny8",
+            "title": "Match zero or one times",
+            "file": "base-10-ny8.md"
+          },
+          { "slug": "zb3", "title": "Wildcard", "file": "base-11-zb3.md" },
+          { "slug": "zm7", "title": "Alternation", "file": "base-12-zm7.md" }
+        ]
+      },
+      {
+        "id": "printing-matches",
+        "title": "Printing Matches",
+        "prerequisites": ["base"],
+        "stages": [
+          {
+            "slug": "ku5",
+            "title": "Print a single matching line",
+            "file": "printing-matches-01-ku5.md"
+          },
+          {
+            "slug": "pz6",
+            "title": "Print multiple matching lines",
+            "file": "printing-matches-02-pz6.md"
+          }
+        ]
+      },
+      {
+        "id": "multiple-matches",
+        "title": "Multiple Matches",
+        "prerequisites": ["base", "printing-matches"],
+        "stages": [
+          {
+            "slug": "cj0",
+            "title": "Print single match",
+            "file": "multiple-matches-01-cj0.md"
+          },
+          {
+            "slug": "ss2",
+            "title": "Print multiple matches",
+            "file": "multiple-matches-02-ss2.md"
+          },
+          {
+            "slug": "bo4",
+            "title": "Process multiple input lines",
+            "file": "multiple-matches-03-bo4.md"
+          }
+        ]
+      },
+      {
+        "id": "highlighting",
+        "title": "Highlighting",
+        "prerequisites": ["base", "printing-matches"],
+        "stages": [
+          {
+            "slug": "bm2",
+            "title": "Highlight a single match",
+            "file": "highlighting-01-bm2.md"
+          },
+          {
+            "slug": "eq0",
+            "title": "Highlight multiple matches",
+            "file": "highlighting-02-eq0.md"
+          },
+          {
+            "slug": "wg2",
+            "title": "Highlight matches in multiple lines",
+            "file": "highlighting-03-wg2.md"
+          },
+          {
+            "slug": "jk4",
+            "title": "Disable highlighting",
+            "file": "highlighting-04-jk4.md"
+          },
+          {
+            "slug": "na5",
+            "title": "Implement the auto color option",
+            "file": "highlighting-05-na5.md"
+          }
+        ]
+      },
+      {
+        "id": "file-search",
+        "title": "File Search",
+        "prerequisites": ["base", "printing-matches"],
+        "stages": [
+          {
+            "slug": "dr5",
+            "title": "Search a single-line file",
+            "file": "filesearch-01-dr5.md"
+          },
+          {
+            "slug": "ol9",
+            "title": "Search a multi-line file",
+            "file": "filesearch-02-ol9.md"
+          },
+          {
+            "slug": "is6",
+            "title": "Search multiple files",
+            "file": "filesearch-03-is6.md"
+          },
+          {
+            "slug": "yx6",
+            "title": "Recursive search",
+            "file": "filesearch-04-yx6.md"
+          }
+        ]
+      },
+      {
+        "id": "quantifiers",
+        "title": "Quantifiers",
+        "prerequisites": ["base"],
+        "stages": [
+          {
+            "slug": "ai9",
+            "title": "Match zero or more times",
+            "file": "quantifiers-01-ai9.md"
+          },
+          {
+            "slug": "wy9",
+            "title": "Match exactly n times",
+            "file": "quantifiers-02-wy9.md"
+          },
+          {
+            "slug": "hk3",
+            "title": "Match at least n times",
+            "file": "quantifiers-03-hk3.md"
+          },
+          {
+            "slug": "ug0",
+            "title": "Match between n and m times",
+            "file": "quantifiers-04-ug0.md"
+          }
+        ]
+      },
+      {
+        "id": "backreferences",
+        "title": "Backreferences",
+        "prerequisites": ["base"],
+        "stages": [
+          {
+            "slug": "sb5",
+            "title": "Single Backreference",
+            "file": "backreferences-01-sb5.md"
+          },
+          {
+            "slug": "tg1",
+            "title": "Multiple Backreferences",
+            "file": "backreferences-02-tg1.md"
+          },
+          {
+            "slug": "xe5",
+            "title": "Nested Backreferences",
+            "file": "backreferences-03-xe5.md"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shell",
+    "aliases": ["terminal", "command line"],
+    "repository": "build-your-own-shell",
+    "revision": "95af35f873280ae95d545557eaa278d4a131f0bb",
+    "tester": "shell-tester",
+    "testerRevision": "2735affdeeebd41417a38050da37da10156f3a83",
+    "title": "Build your own Shell",
+    "shortName": "Shell",
+    "languages": [
+      {
+        "id": "ada",
+        "title": "Ada",
+        "entry": "src/main.adb",
+        "extension": "adb",
+        "runtime": ["alr"]
+      },
+      {
+        "id": "c",
+        "title": "C",
+        "entry": "src/main.c",
+        "extension": "c",
+        "runtime": ["cmake", "vcpkg"]
+      },
+      {
+        "id": "cpp",
+        "title": "C++",
+        "entry": "src/main.cpp",
+        "extension": "cpp",
+        "runtime": ["cmake", "vcpkg"]
+      },
+      {
+        "id": "csharp",
+        "title": "C#",
+        "entry": "src/Program.cs",
+        "extension": "cs",
+        "runtime": ["dotnet"]
+      },
+      {
+        "id": "dart",
+        "title": "Dart",
+        "entry": "bin/main.dart",
+        "extension": "dart",
+        "runtime": ["dart"]
+      },
+      {
+        "id": "elixir",
+        "title": "Elixir",
+        "entry": "lib/main.ex",
+        "extension": "ex",
+        "runtime": ["mix"]
+      },
+      {
+        "id": "gleam",
+        "title": "Gleam",
+        "entry": "src/main.gleam",
+        "extension": "gleam",
+        "runtime": ["gleam", "erl"]
+      },
+      {
+        "id": "go",
+        "title": "Go",
+        "entry": "app/main.go",
+        "extension": "go",
+        "runtime": []
+      },
+      {
+        "id": "haskell",
+        "title": "Haskell",
+        "entry": "app/Main.hs",
+        "extension": "hs",
+        "runtime": ["stack"]
+      },
+      {
+        "id": "java",
+        "title": "Java",
+        "entry": "src/main/java/Main.java",
+        "extension": "java",
+        "runtime": ["mvn", "java"]
+      },
+      {
+        "id": "javascript",
+        "title": "JavaScript",
+        "entry": "app/main.js",
+        "extension": "js",
+        "runtime": ["node"]
+      },
+      {
+        "id": "kotlin",
+        "title": "Kotlin",
+        "entry": "app/src/main/kotlin/App.kt",
+        "extension": "kt",
+        "runtime": ["gradle", "java"]
+      },
+      {
+        "id": "ocaml",
+        "title": "OCaml",
+        "entry": "src/main.ml",
+        "extension": "ml",
+        "runtime": ["dune", "ocaml"]
+      },
+      {
+        "id": "odin",
+        "title": "Odin",
+        "entry": "src/main.odin",
+        "extension": "odin",
+        "runtime": ["odin"]
+      },
+      {
+        "id": "php",
+        "title": "PHP",
+        "entry": "app/main.php",
+        "extension": "php",
+        "runtime": ["php"]
+      },
+      {
+        "id": "python",
+        "title": "Python",
+        "entry": "app/main.py",
+        "extension": "py",
+        "runtime": ["uv"]
+      },
+      {
+        "id": "ruby",
+        "title": "Ruby",
+        "entry": "app/main.rb",
+        "extension": "rb",
+        "runtime": ["ruby", "bundle"]
+      },
+      {
+        "id": "rust",
+        "title": "Rust",
+        "entry": "src/main.rs",
+        "extension": "rs",
+        "runtime": ["cargo"]
+      },
+      {
+        "id": "scala",
+        "title": "Scala",
+        "entry": "src/main/scala/codecrafters_shell/App.scala",
+        "extension": "scala",
+        "runtime": ["scala-cli", "java"]
+      },
+      {
+        "id": "typescript",
+        "title": "TypeScript",
+        "entry": "app/main.ts",
+        "extension": "ts",
+        "runtime": ["bun"]
+      },
+      {
+        "id": "zig",
+        "title": "Zig",
+        "entry": "src/main.zig",
+        "extension": "zig",
+        "runtime": ["zig"]
+      }
+    ],
+    "tracks": [
+      {
+        "id": "base",
+        "title": "Base stages",
+        "prerequisites": [],
+        "stages": [
+          {
+            "slug": "oo8",
+            "title": "Print a prompt",
+            "file": "base-01-oo8.md"
+          },
+          {
+            "slug": "cz2",
+            "title": "Handle invalid commands",
+            "file": "base-02-cz2.md"
+          },
+          {
+            "slug": "ff0",
+            "title": "Implement a REPL",
+            "file": "base-03-ff0.md"
+          },
+          {
+            "slug": "pn5",
+            "title": "Implement exit",
+            "file": "base-04-pn5.md"
+          },
+          {
+            "slug": "iz3",
+            "title": "Implement echo",
+            "file": "base-05-iz3.md"
+          },
+          {
+            "slug": "ez5",
+            "title": "Implement type",
+            "file": "base-06-ez5.md"
+          },
+          {
+            "slug": "mg5",
+            "title": "Locate executable files",
+            "file": "base-07-mg5.md"
+          },
+          { "slug": "ip1", "title": "Run a program", "file": "base-08-ip1.md" }
+        ]
+      },
+      {
+        "id": "navigation",
+        "title": "Navigation",
+        "prerequisites": ["base"],
+        "stages": [
+          {
+            "slug": "ei0",
+            "title": "The pwd builtin",
+            "file": "navigation-01-ei0.md"
+          },
+          {
+            "slug": "ra6",
+            "title": "The cd builtin: Absolute paths",
+            "file": "navigation-02-ra6.md"
+          },
+          {
+            "slug": "gq9",
+            "title": "The cd builtin: Relative paths",
+            "file": "navigation-03-gq9.md"
+          },
+          {
+            "slug": "gp4",
+            "title": "The cd builtin: Home directory",
+            "file": "navigation-04-gp4.md"
+          }
+        ]
+      },
+      {
+        "id": "quoting",
+        "title": "Quoting",
+        "prerequisites": ["base"],
+        "stages": [
+          {
+            "slug": "ni6",
+            "title": "Single quotes",
+            "file": "quoting-01-ni6.md"
+          },
+          {
+            "slug": "tg6",
+            "title": "Double quotes",
+            "file": "quoting-02-tg6.md"
+          },
+          {
+            "slug": "yt5",
+            "title": "Backslash outside quotes",
+            "file": "quoting-03-yt5.md"
+          },
+          {
+            "slug": "le5",
+            "title": "Backslash within single quotes",
+            "file": "quoting-04-le5.md"
+          },
+          {
+            "slug": "gu3",
+            "title": "Backslash within double quotes",
+            "file": "quoting-05-gu3.md"
+          },
+          {
+            "slug": "qj0",
+            "title": "Executing a quoted executable",
+            "file": "quoting-06-qj0.md"
+          }
+        ]
+      },
+      {
+        "id": "redirection",
+        "title": "Redirection",
+        "prerequisites": ["base"],
+        "stages": [
+          {
+            "slug": "jv1",
+            "title": "Redirect stdout",
+            "file": "redirection-01-jv1.md"
+          },
+          {
+            "slug": "vz4",
+            "title": "Redirect stderr",
+            "file": "redirection-02-vz4.md"
+          },
+          {
+            "slug": "el9",
+            "title": "Append stdout",
+            "file": "redirection-03-el9.md"
+          },
+          {
+            "slug": "un3",
+            "title": "Append stderr",
+            "file": "redirection-04-un3.md"
+          }
+        ]
+      },
+      {
+        "id": "completions",
+        "title": "Command Completion",
+        "prerequisites": ["base"],
+        "stages": [
+          {
+            "slug": "qp2",
+            "title": "Builtin completion",
+            "file": "completions-01-qp2.md"
+          },
+          {
+            "slug": "gm9",
+            "title": "Completion with arguments",
+            "file": "completions-02-gm9.md"
+          },
+          {
+            "slug": "qm8",
+            "title": "Missing completions",
+            "file": "completions-03-qm8.md"
+          },
+          {
+            "slug": "gy5",
+            "title": "Executable completion",
+            "file": "completions-04-gy5.md"
+          },
+          {
+            "slug": "wh6",
+            "title": "Multiple completions",
+            "file": "completions-05-wh6.md"
+          },
+          {
+            "slug": "wt6",
+            "title": "Partial completions",
+            "file": "completions-06-wt6.md"
+          }
+        ]
+      },
+      {
+        "id": "filename-completion",
+        "title": "Filename Completion",
+        "prerequisites": ["base", "completions"],
+        "stages": [
+          {
+            "slug": "zv2",
+            "title": "File completion",
+            "file": "filename-completion-01-zv2.md"
+          },
+          {
+            "slug": "ue6",
+            "title": "Nested file completion",
+            "file": "filename-completion-02-ue6.md"
+          },
+          {
+            "slug": "lc6",
+            "title": "Directory completion",
+            "file": "filename-completion-03-lc6.md"
+          },
+          {
+            "slug": "vs5",
+            "title": "Missing completions",
+            "file": "filename-completion-04-vs5.md"
+          },
+          {
+            "slug": "no5",
+            "title": "Multiple matches",
+            "file": "filename-completion-05-no5.md"
+          },
+          {
+            "slug": "jp8",
+            "title": "Partial completions",
+            "file": "filename-completion-06-jp8.md"
+          },
+          {
+            "slug": "bf8",
+            "title": "Multi-argument completions",
+            "file": "filename-completion-07-bf8.md"
+          }
+        ]
+      },
+      {
+        "id": "programmable-completion",
+        "title": "Programmable Completion",
+        "prerequisites": ["base", "completions"],
+        "stages": [
+          {
+            "slug": "ne7",
+            "title": "Register complete builtin",
+            "file": "programmable-completion-01-ne7.md"
+          },
+          {
+            "slug": "oi7",
+            "title": "Printing missing specifications",
+            "file": "programmable-completion-02-oi7.md"
+          },
+          {
+            "slug": "wl6",
+            "title": "Displaying registered specifications",
+            "file": "programmable-completion-03-wl6.md"
+          },
+          {
+            "slug": "pm5",
+            "title": "Single completion",
+            "file": "programmable-completion-04-pm5.md"
+          },
+          {
+            "slug": "qf1",
+            "title": "Handling no completions",
+            "file": "programmable-completion-05-qf1.md"
+          },
+          {
+            "slug": "zi0",
+            "title": "Passing command-line arguments",
+            "file": "programmable-completion-06-zi0.md"
+          },
+          {
+            "slug": "nr7",
+            "title": "Passing environment variables",
+            "file": "programmable-completion-07-nr7.md"
+          },
+          {
+            "slug": "ep2",
+            "title": "Multiple completer candidates",
+            "file": "programmable-completion-08-ep2.md"
+          },
+          {
+            "slug": "xz3",
+            "title": "Longest common prefix",
+            "file": "programmable-completion-09-xz3.md"
+          },
+          {
+            "slug": "tz2",
+            "title": "Unregister a completion",
+            "file": "programmable-completion-10-tz2.md"
+          }
+        ]
+      },
+      {
+        "id": "background-jobs",
+        "title": "Background Jobs",
+        "prerequisites": ["base"],
+        "stages": [
+          {
+            "slug": "af3",
+            "title": "The jobs builtin",
+            "file": "background-jobs-01-af3.md"
+          },
+          {
+            "slug": "at7",
+            "title": "Starting background jobs",
+            "file": "background-jobs-02-at7.md"
+          },
+          {
+            "slug": "si2",
+            "title": "Printing background job output",
+            "file": "background-jobs-03-si2.md"
+          },
+          {
+            "slug": "jd6",
+            "title": "List a single job",
+            "file": "background-jobs-04-jd6.md"
+          },
+          {
+            "slug": "dk5",
+            "title": "List multiple jobs",
+            "file": "background-jobs-05-dk5.md"
+          },
+          {
+            "slug": "ma9",
+            "title": "Reap one job",
+            "file": "background-jobs-06-ma9.md"
+          },
+          {
+            "slug": "rq2",
+            "title": "Reap multiple jobs",
+            "file": "background-jobs-07-rq2.md"
+          },
+          {
+            "slug": "bv8",
+            "title": "Reap before the next prompt",
+            "file": "background-jobs-08-bv8.md"
+          },
+          {
+            "slug": "fy4",
+            "title": "Recycle job numbers",
+            "file": "background-jobs-09-fy4.md"
+          }
+        ]
+      },
+      {
+        "id": "pipelines",
+        "title": "Pipelines",
+        "prerequisites": ["base"],
+        "stages": [
+          {
+            "slug": "br6",
+            "title": "Dual-command pipeline",
+            "file": "pipelines-01-br6.md"
+          },
+          {
+            "slug": "ny9",
+            "title": "Pipelines with built-ins",
+            "file": "pipelines-02-ny9.md"
+          },
+          {
+            "slug": "xk3",
+            "title": "Multi-command pipelines",
+            "file": "pipelines-03-xk3.md"
+          }
+        ]
+      },
+      {
+        "id": "history",
+        "title": "History",
+        "prerequisites": ["base"],
+        "stages": [
+          {
+            "slug": "bq4",
+            "title": "The history builtin",
+            "file": "history-01-bq4.md"
+          },
+          {
+            "slug": "yf5",
+            "title": "Listing history",
+            "file": "history-02-yf5.md"
+          },
+          {
+            "slug": "ag6",
+            "title": "Limiting history entries",
+            "file": "history-03-ag6.md"
+          },
+          {
+            "slug": "rh7",
+            "title": "Up-arrow navigation",
+            "file": "history-04-rh7.md"
+          },
+          {
+            "slug": "vq0",
+            "title": "Down-arrow navigation",
+            "file": "history-05-vq0.md"
+          },
+          {
+            "slug": "dm2",
+            "title": "Executing commands from history",
+            "file": "history-06-dm2.md"
+          }
+        ]
+      },
+      {
+        "id": "history-persistence",
+        "title": "History Persistence",
+        "prerequisites": ["base", "history"],
+        "stages": [
+          {
+            "slug": "za2",
+            "title": "Read history from file",
+            "file": "history-persistence-01-za2.md"
+          },
+          {
+            "slug": "in3",
+            "title": "Write history to file",
+            "file": "history-persistence-02-in3.md"
+          },
+          {
+            "slug": "sx3",
+            "title": "Append history to file",
+            "file": "history-persistence-03-sx3.md"
+          },
+          {
+            "slug": "zp4",
+            "title": "Read history on startup",
+            "file": "history-persistence-04-zp4.md"
+          },
+          {
+            "slug": "kz7",
+            "title": "Write history on exit",
+            "file": "history-persistence-05-kz7.md"
+          },
+          {
+            "slug": "jv2",
+            "title": "Append history on exit",
+            "file": "history-persistence-06-jv2.md"
+          }
+        ]
+      },
+      {
+        "id": "parameter-expansion",
+        "title": "Parameter Expansion",
+        "prerequisites": ["base"],
+        "stages": [
+          {
+            "slug": "ji0",
+            "title": "The declare builtin",
+            "file": "parameter-expansion-01-ji0.md"
+          },
+          {
+            "slug": "oa2",
+            "title": "Printing missing variables",
+            "file": "parameter-expansion-02-oa2.md"
+          },
+          {
+            "slug": "kv5",
+            "title": "Storing shell variables",
+            "file": "parameter-expansion-03-kv5.md"
+          },
+          {
+            "slug": "db8",
+            "title": "Validating variable names",
+            "file": "parameter-expansion-04-db8.md"
+          },
+          {
+            "slug": "ge9",
+            "title": "Expanding variables",
+            "file": "parameter-expansion-05-ge9.md"
+          },
+          {
+            "slug": "br2",
+            "title": "Expansion with braces",
+            "file": "parameter-expansion-06-br2.md"
+          },
+          {
+            "slug": "my0",
+            "title": "Expanding empty variables",
+            "file": "parameter-expansion-07-my0.md"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "git",
+    "aliases": ["version control"],
+    "repository": "build-your-own-git",
+    "revision": "c02c29b1214200af396347c112f1c3d4256c0bbb",
+    "tester": "git-tester",
+    "testerRevision": "6d28e97fa23523a0a1f9ab3aa098eddb7f8957cf",
+    "title": "Build your own Git",
+    "shortName": "Git",
+    "languages": [
+      {
+        "id": "c",
+        "title": "C",
+        "entry": "src/main.c",
+        "extension": "c",
+        "runtime": ["cmake", "vcpkg"]
+      },
+      {
+        "id": "cpp",
+        "title": "C++",
+        "entry": "src/main.cpp",
+        "extension": "cpp",
+        "runtime": ["cmake", "vcpkg"]
+      },
+      {
+        "id": "csharp",
+        "title": "C#",
+        "entry": "src/Program.cs",
+        "extension": "cs",
+        "runtime": ["dotnet"]
+      },
+      {
+        "id": "elixir",
+        "title": "Elixir",
+        "entry": "lib/main.ex",
+        "extension": "ex",
+        "runtime": ["mix"]
+      },
+      {
+        "id": "gleam",
+        "title": "Gleam",
+        "entry": "src/main.gleam",
+        "extension": "gleam",
+        "runtime": ["gleam", "erl"]
+      },
+      {
+        "id": "go",
+        "title": "Go",
+        "entry": "app/main.go",
+        "extension": "go",
+        "runtime": []
+      },
+      {
+        "id": "haskell",
+        "title": "Haskell",
+        "entry": "app/Main.hs",
+        "extension": "hs",
+        "runtime": ["stack"]
+      },
+      {
+        "id": "java",
+        "title": "Java",
+        "entry": "src/main/java/Main.java",
+        "extension": "java",
+        "runtime": ["mvn", "java"]
+      },
+      {
+        "id": "javascript",
+        "title": "JavaScript",
+        "entry": "app/main.js",
+        "extension": "js",
+        "runtime": ["node"]
+      },
+      {
+        "id": "ocaml",
+        "title": "OCaml",
+        "entry": "src/main.ml",
+        "extension": "ml",
+        "runtime": ["dune", "ocaml"]
+      },
+      {
+        "id": "php",
+        "title": "PHP",
+        "entry": "app/main.php",
+        "extension": "php",
+        "runtime": ["php"]
+      },
+      {
+        "id": "python",
+        "title": "Python",
+        "entry": "app/main.py",
+        "extension": "py",
+        "runtime": ["uv"]
+      },
+      {
+        "id": "ruby",
+        "title": "Ruby",
+        "entry": "app/main.rb",
+        "extension": "rb",
+        "runtime": ["ruby", "bundle"]
+      },
+      {
+        "id": "rust",
+        "title": "Rust",
+        "entry": "src/main.rs",
+        "extension": "rs",
+        "runtime": ["cargo"]
+      },
+      {
+        "id": "kotlin",
+        "title": "Kotlin",
+        "entry": "app/src/main/kotlin/App.kt",
+        "extension": "kt",
+        "runtime": ["gradle", "java"]
+      },
+      {
+        "id": "typescript",
+        "title": "TypeScript",
+        "entry": "app/main.ts",
+        "extension": "ts",
+        "runtime": ["bun"]
+      },
+      {
+        "id": "zig",
+        "title": "Zig",
+        "entry": "src/main.zig",
+        "extension": "zig",
+        "runtime": ["zig"]
+      }
+    ],
+    "tracks": [
+      {
+        "id": "base",
+        "title": "Base stages",
+        "prerequisites": [],
+        "stages": [
+          {
+            "slug": "gg4",
+            "title": "Initialize the .git directory",
+            "file": "base-01-gg4.md"
+          },
+          {
+            "slug": "ic4",
+            "title": "Read a blob object",
+            "file": "base-02-ic4.md"
+          },
+          {
+            "slug": "jt4",
+            "title": "Create a blob object",
+            "file": "base-03-jt4.md"
+          },
+          {
+            "slug": "kp1",
+            "title": "Read a tree object",
+            "file": "base-04-kp1.md"
+          },
+          {
+            "slug": "fe4",
+            "title": "Write a tree object",
+            "file": "base-05-fe4.md"
+          },
+          {
+            "slug": "jm9",
+            "title": "Create a commit",
+            "file": "base-06-jm9.md"
+          },
+          {
+            "slug": "mg6",
+            "title": "Clone a repository",
+            "file": "base-07-mg6.md"
           }
         ]
       }

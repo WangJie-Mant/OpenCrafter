@@ -6,11 +6,7 @@ import { parse } from 'yaml';
 const root = new URL('../', import.meta.url);
 const read = (path) => readFile(new URL(path, root), 'utf8');
 const sources = JSON.parse(await read('courses/sources.json'));
-const languages = [
-  { id: 'go', title: 'Go', extension: 'go' },
-  { id: 'python', title: 'Python', extension: 'py' },
-  { id: 'javascript', title: 'JavaScript', extension: 'js' },
-];
+const languages = JSON.parse(await read('courses/languages.json'));
 
 const catalog = [];
 for (const source of sources) {
@@ -36,16 +32,26 @@ for (const source of sources) {
     [...tester.matchAll(/\bSlug:\s*"([^"]+)"/g)].map((match) => match[1]),
   );
   const supported = [];
-  for (const language of languages) {
-    if (!course.languages.some(({ slug }) => slug === language.id)) continue;
-    const entry = `app/main.${language.extension}`;
-    await read(`${courseDir}/compiled_starters/${language.id}/${entry}`);
-    supported.push({ ...language, entry });
+  for (const { slug: id } of course.languages) {
+    const [title, path, runtime] = languages[id] ?? [];
+    if (!title)
+      throw new Error(`Missing starter metadata for ${source.id}/${id}`);
+    const entry =
+      typeof path === 'string'
+        ? path.replace('{package}', source.id.replaceAll('-', '_'))
+        : (path[source.id] ?? path.default);
+    const extension = entry.split('.').at(-1);
+    await read(`${courseDir}/compiled_starters/${id}/${entry}`);
+    await read(`${courseDir}/compiled_starters/${id}/your_program.sh`);
+    supported.push({ id, title, entry, extension, runtime });
   }
 
   const tracks = [
     { id: 'base', title: 'Base stages' },
-    ...course.extensions.map(({ slug, name }) => ({ id: slug, title: name })),
+    ...(course.extensions ?? []).map(({ slug, name }) => ({
+      id: slug,
+      title: name,
+    })),
   ]
     .map(({ id, title }) => ({
       id,

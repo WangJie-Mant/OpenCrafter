@@ -1,0 +1,37 @@
+{
+  "ada": ["Ada", "src/main.adb", ["alr"]],
+  "go": ["Go", "app/main.go", []],
+  "python": ["Python", "app/main.py", ["uv"]],
+  "javascript": ["JavaScript", "app/main.js", ["node"]],
+  "rust": ["Rust", "src/main.rs", ["cargo"]],
+  "c": ["C", "src/main.c", ["cmake", "vcpkg"]],
+  "clojure": ["Clojure", "src/{package}/core.clj", ["clj", "java"]],
+  "cpp": ["C++", "src/main.cpp", ["cmake", "vcpkg"]],
+  "crystal": ["Crystal", "app/main.cr", ["crystal"]],
+  "csharp": [
+    "C#",
+    {
+      "default": "src/Program.cs",
+      "http-server": "src/Server.cs"
+    },
+    ["dotnet"]
+  ],
+  "dart": ["Dart", "bin/main.dart", ["dart"]],
+  "elixir": ["Elixir", "lib/main.ex", ["mix"]],
+  "gleam": ["Gleam", "src/main.gleam", ["gleam", "erl"]],
+  "haskell": ["Haskell", "app/Main.hs", ["stack"]],
+  "java": ["Java", "src/main/java/Main.java", ["mvn", "java"]],
+  "kotlin": ["Kotlin", "app/src/main/kotlin/App.kt", ["gradle", "java"]],
+  "ocaml": ["OCaml", "src/main.ml", ["dune", "ocaml"]],
+  "odin": ["Odin", "src/main.odin", ["odin"]],
+  "php": ["PHP", "app/main.php", ["php"]],
+  "ruby": ["Ruby", "app/main.rb", ["ruby", "bundle"]],
+  "scala": [
+    "Scala",
+    "src/main/scala/codecrafters_{package}/App.scala",
+    ["scala-cli", "java"]
+  ],
+  "swift": ["Swift", "Sources/main.swift", ["swift"]],
+  "typescript": ["TypeScript", "app/main.ts", ["bun"]],
+  "zig": ["Zig", "src/main.zig", ["zig"]]
+}

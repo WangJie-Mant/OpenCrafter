@@ -18,5 +18,39 @@
     "tester": "http-server-tester",
     "testerRevision": "c071f344acb9b877b0edf7d3cf49d181f47de805",
     "port": 4221
+  },
+  {
+    "id": "grep",
+    "aliases": ["grip", "regex"],
+    "trackDependencies": {
+      "multiple-matches": ["printing-matches"],
+      "highlighting": ["printing-matches"],
+      "file-search": ["printing-matches"]
+    },
+    "repository": "build-your-own-grep",
+    "revision": "9eb39c0bb3e444c4a65a165bd89d2b7877067523",
+    "tester": "grep-tester",
+    "testerRevision": "4ee94bdc587814c090bdd365e9096404493bc292"
+  },
+  {
+    "id": "shell",
+    "aliases": ["terminal", "command line"],
+    "trackDependencies": {
+      "filename-completion": ["completions"],
+      "programmable-completion": ["completions"],
+      "history-persistence": ["history"]
+    },
+    "repository": "build-your-own-shell",
+    "revision": "95af35f873280ae95d545557eaa278d4a131f0bb",
+    "tester": "shell-tester",
+    "testerRevision": "2735affdeeebd41417a38050da37da10156f3a83"
+  },
+  {
+    "id": "git",
+    "aliases": ["version control"],
+    "repository": "build-your-own-git",
+    "revision": "c02c29b1214200af396347c112f1c3d4256c0bbb",
+    "tester": "git-tester",
+    "testerRevision": "6d28e97fa23523a0a1f9ab3aa098eddb7f8957cf"
   }
 ]

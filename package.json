@@ -22,12 +22,13 @@
     "format:check": "prettier --check \"src/**/*.{js,css}\" \"*.mjs\" \"scripts/*.mjs\" \"courses/*.json\" eslint.config.js index.html package.json .prettierrc.json src-tauri/tauri.conf.json \".github/workflows/*.yml\" && cargo fmt --manifest-path src-tauri/Cargo.toml --check",
     "check": "npm run format:check && npm run lint && npm run build && npm test",
     "catalog:generate": "node scripts/generate-catalog.mjs",
-    "test": "cargo test --locked --manifest-path src-tauri/Cargo.toml"
+    "test": "node --test scripts/course-discovery.test.mjs && cargo test --locked --manifest-path src-tauri/Cargo.toml"
   },
   "dependencies": {
     "@codemirror/lang-go": "^6.0.1",
     "@codemirror/lang-javascript": "^6.2.5",
     "@codemirror/lang-python": "^6.2.1",
+    "@codemirror/lang-rust": "^6.0.2",
     "@codemirror/language": "^6.13.1",
     "@codemirror/state": "^6.7.6",
     "@codemirror/theme-one-dark": "^6.1.3",

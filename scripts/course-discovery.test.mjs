@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { courseMatches, catalogLanguages } from '../src/course-discovery.js';
+
+const catalog = JSON.parse(
+  readFileSync(new URL('../courses/catalog.json', import.meta.url), 'utf8'),
+);
+const search = (query, language) =>
+  catalog
+    .filter((course) => courseMatches(course, query, language))
+    .map(({ id }) => id);
+
+test('challenge search discovers more projects and recognizes the grip alias', () => {
+  assert.deepEqual(search('Build your own grip'), ['grep']);
+  assert.deepEqual(search(' SHELL '), ['shell']);
+  assert.deepEqual(search('Git'), ['git']);
+  assert.deepEqual(search('Rust'), []);
+});
+
+test('language tracks keep challenge choices independent', () => {
+  assert.deepEqual(search('', 'rust'), [
+    'redis',
+    'http-server',
+    'grep',
+    'shell',
+    'git',
+  ]);
+  assert.deepEqual(search('', 'ada'), ['shell']);
+  assert.deepEqual(search('grep', 'ada'), []);
+  const languages = catalogLanguages(catalog);
+  assert.equal(languages.filter(({ id }) => id === 'go').length, 1);
+});

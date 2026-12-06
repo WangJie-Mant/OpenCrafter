@@ -9,47 +9,63 @@ tester_revision=${5:?Missing tester revision}
 profile=${6:?Missing profile}
 language=${7:?Missing language}
 entry=${8:?Missing entry point}
-export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:/usr/local/go/bin"
+shift 8
+
+# shellcheck source=scripts/course-tools.sh
+command -v course_path >/dev/null 2>&1 || . "$(dirname -- "$0")/course-tools.sh"
+
+for name in "$repository" "$tester" "$profile" "$language"; do
+  case "$name" in *[!a-z0-9-]*|[-]*|*[-]) printf 'Invalid course component: %s\n' "$name" >&2; exit 1 ;; esac
+done
+for pin in "$revision" "$tester_revision"; do
+  case "$pin" in *[!0-9a-f]*) printf 'Invalid Git revision: %s\n' "$pin" >&2; exit 1 ;; esac
+  test "${#pin}" -eq 40 || { printf 'Git revision must contain 40 hex digits.\n' >&2; exit 1; }
+done
+case "/$entry/" in *[!a-zA-Z0-9_./-]*|*'/../'*|*'/./'*|*'//'*) printf 'Invalid starter entry: %s\n' "$entry" >&2; exit 1 ;; esac
+
+course_path "$workspace"
+check_runtimes git curl shasum tar
+
 mkdir -p "$workspace"
 workspace=$(CDPATH='' cd -- "$workspace" && pwd)
-mkdir -p "$workspace/upstream" "$workspace/.tools"
+upstream=${AUTOCRAFTER_UPSTREAM_DIR:-"$workspace/upstream"}
+mkdir -p "$upstream" "$workspace/.tools"
 work=$(mktemp -d "$workspace/.setup-course.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-clone_pinned() {
+clone_pinned() (
   repo=$1
-  revision=$2
-  target="$workspace/upstream/$repo"
-  if [ ! -e "$target" ]; then
+  commit=$2
+  target="$upstream/$repo"
+  if [ ! -e "$target" ] && [ ! -L "$target" ]; then
     remote="git@github.com:codecrafters-io/$repo.git"
-    printf 'Cloning %s over SSH…\n' "$repo"
-    if git clone -h 2>&1 | grep -q -- --revision; then
-      git clone --depth 1 --revision="$revision" "$remote" "$work/$repo"
-    else
-      git clone --filter=blob:none --no-checkout "$remote" "$work/$repo"
-      git -C "$work/$repo" checkout --detach "$revision"
+    checkout="$work/$repo"
+    printf 'Fetching %s at %.12s over SSH…\n' "$repo" "$commit"
+    # Fetch only the selected commit, including with the Git shipped by macOS.
+    git init -q "$checkout"
+    git -C "$checkout" remote add origin "$remote"
+    if ! git -C "$checkout" fetch --depth 1 --no-tags origin "$commit"; then
+      printf 'Could not fetch %s. Check GitHub SSH access and retry.\n' "$repo" >&2
+      exit 1
     fi
-    mv "$work/$repo" "$target"
+    git -C "$checkout" checkout --detach -q FETCH_HEAD
+    if [ "$(git -C "$checkout" rev-parse HEAD)" != "$commit" ]; then
+      printf 'Git returned the wrong revision for %s.\n' "$repo" >&2
+      exit 1
+    fi
+    mv "$checkout" "$target"
   fi
-  if [ "$(git -C "$target" rev-parse HEAD)" != "$revision" ]; then
-    printf '%s is at a different revision. Expected %s.\n' "$target" "$revision" >&2
+  if [ -L "$target" ] || [ ! -e "$target/.git" ] ||
+    [ "$(git -C "$target" rev-parse HEAD)" != "$commit" ]; then
+    printf 'Invalid checkout at %s. Expected revision %s.\n' "$target" "$commit" >&2
     exit 1
   fi
-}
+)
 
 # Keep setup noninteractive in a desktop app. SSH uses the user's SSH agent and known_hosts.
-export GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o BatchMode=yes -o ConnectTimeout=15}"
-if [ "$language" = python ] && ! command -v uv >/dev/null 2>&1; then
-  printf '%s\n' 'Python starters require uv. Install it and retry (brew install uv).' >&2
-  exit 1
-fi
-if [ "$language" = javascript ] && ! command -v node >/dev/null 2>&1; then
-  printf '%s\n' 'JavaScript starters require Node.js in PATH.' >&2
-  exit 1
-fi
-
+export GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3}"
 clone_pinned "$repository" "$revision"
 clone_pinned "$tester" "$tester_revision"
 
@@ -64,21 +80,64 @@ if [ ! -x "$workspace/.tools/go/bin/go" ]; then
     *) printf 'This release supports macOS on Apple Silicon and Intel.\n' >&2; exit 1 ;;
   esac
   printf 'Installing Go 1.27.4 in the workspace…\n'
-  curl --fail --silent --show-error --location --retry 2 --connect-timeout 15 \
+  curl -q --fail --silent --show-error --location --proto =https --proto-redir =https --retry 2 --connect-timeout 15 --max-time 180 \
     "https://go.dev/dl/go1.27.4.$platform.tar.gz" -o "$work/go.tar.gz"
   printf '%s  %s\n' "$checksum" "$work/go.tar.gz" | shasum -a 256 -c
   tar -xzf "$work/go.tar.gz" -C "$work"
   mv "$work/go" "$workspace/.tools/go"
 fi
 
-if [ ! -e "$workspace/$profile" ]; then
-  mkdir "$work/starter"
-  cp -Rp "$workspace/upstream/$repository/compiled_starters/$language/." "$work/starter/"
-  if [ "$language" = python ]; then
-    uv python install "$(cat "$work/starter/.python-version")"
-  fi
-  mv "$work/starter" "$workspace/$profile"
+starter="$upstream/$repository/compiled_starters/$language"
+submission="$workspace/$profile"
+if [ ! -f "$upstream/$tester/go.mod" ] || [ ! -f "$upstream/$tester/cmd/tester/main.go" ]; then
+  printf '%s does not have the expected cmd/tester Go entry point.\n' "$tester" >&2
+  exit 1
 fi
-test -f "$workspace/$profile/$entry"
-test -x "$workspace/$profile/your_program.sh"
+if [ -L "$submission" ]; then
+  printf 'Expected a workspace folder at %s.\n' "$submission" >&2
+  exit 1
+fi
+if [ ! -e "$submission" ]; then
+  if [ ! -f "$starter/$entry" ] || [ ! -x "$starter/your_program.sh" ]; then
+    printf 'Starter %s is missing %s or its executable launcher.\n' "$language" "$entry" >&2
+    exit 1
+  fi
+  mkdir "$work/starter"
+  cp -Rp "$starter/." "$work/starter/"
+  case "$profile" in
+    shell-rust)
+      # The Shell tester reads build stderr as terminal output. Use the tested
+      # binary when available and keep the original launcher for manual runs.
+      launcher="$work/starter/your_program.sh"
+      {
+        head -n 1 "$launcher"
+        cat <<'STARTER'
+if [ -n "${AUTOCRAFTER_SHELL_RUST_BIN:-}" ]; then
+  exec "$AUTOCRAFTER_SHELL_RUST_BIN" "$@"
+fi
+STARTER
+        tail -n +2 "$launcher"
+      } > "$work/shell-rust-launcher"
+      cat "$work/shell-rust-launcher" > "$launcher"
+      ;;
+    git-python|grep-python)
+      # Load Python from the starter even when the tester changes working directory.
+      cat > "$work/starter/your_program.sh" <<'STARTER'
+#!/bin/sh
+set -eu
+script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+export PYTHONPATH="$script_dir"
+exec uv run --project "$script_dir" --quiet -m app.main "$@"
+STARTER
+      ;;
+  esac
+  mv "$work/starter" "$submission"
+fi
+if [ ! -f "$submission/$entry" ] || [ ! -x "$submission/your_program.sh" ]; then
+  printf 'Existing workspace %s is missing %s or its executable launcher.\n' "$submission" "$entry" >&2
+  exit 1
+fi
+if ! check_runtimes "$@"; then
+  printf 'The starter is available. Install the tools listed above before running tests.\n'
+fi
 printf '%s workspace ready.\n' "$profile"

@@ -4,6 +4,7 @@ import { Compartment, EditorState } from '@codemirror/state';
 import { keymap } from '@codemirror/view';
 import { syntaxHighlighting } from '@codemirror/language';
 import { oneDarkHighlightStyle } from '@codemirror/theme-one-dark';
+import { createCourseManager } from './course-manager.js';
 import './style.css';
 
 const STORAGE = {
@@ -31,6 +32,7 @@ document.querySelector('#app').innerHTML = `
         <span class="brand-name">AutoCrafter</span>
       </div>
       <span class="topbar-sep" aria-hidden="true"></span>
+      <button id="manage-courses" type="button" aria-haspopup="dialog">Courses</button>
       <div id="course-switcher" class="segmented" role="group" aria-label="Challenge"></div>
       <div id="language-switcher" class="segmented languages" role="group" aria-label="Language"></div>
     </div>
@@ -111,7 +113,7 @@ document.querySelector('#app').innerHTML = `
             </div>
           </div>
           <form id="file-form" class="file-form" hidden>
-            <label for="filename">New file in <code>app/</code></label>
+            <label for="filename">New file in <code id="source-folder-label"></code></label>
             <input id="filename" placeholder="server.go" autocomplete="off" spellcheck="false" required>
             <button type="submit" class="primary-sm">Create</button>
             <button id="cancel-file" type="button">Cancel</button>
@@ -145,6 +147,11 @@ document.querySelector('#app').innerHTML = `
 const byId = (id) => document.getElementById(id);
 const readOnly = new Compartment();
 const languageExtensions = {
+  rust: () => import('@codemirror/lang-rust').then(({ rust }) => rust()),
+  typescript: () =>
+    import('@codemirror/lang-javascript').then(({ javascript }) =>
+      javascript({ typescript: true }),
+    ),
   go: () => import('@codemirror/lang-go').then(({ go }) => go()),
   python: () =>
     import('@codemirror/lang-python').then(({ python }) => python()),
@@ -157,6 +164,8 @@ const languageExtensions = {
 const model = {
   catalog: [],
   installed: new Set(),
+  archived: new Set(),
+  workspaceRoot: '',
   profile: '',
   course: null,
   language: null,
@@ -236,7 +245,12 @@ function updateControls() {
     currentIndex >= model.stages.length - 1;
   byId('new-file').disabled = unavailable || !model.ready;
   byId('prepare').disabled = unavailable;
-  byId('prepare').textContent = model.busy ? 'Downloading…' : 'Download course';
+  byId('manage-courses').disabled = unavailable || !model.catalog.length;
+  byId('prepare').textContent = model.busy
+    ? 'Working…'
+    : model.archived.has(model.profile)
+      ? 'Restore workspace'
+      : 'Download course';
   byId('workspace-folder').disabled = unavailable || !model.ready;
 
   for (const btn of byId('course-switcher').children) {
@@ -298,7 +312,10 @@ function renderTopSwitchers() {
     return;
   }
 
-  const courseNodes = model.catalog.map((course) => {
+  const quickCourses = model.catalog.filter(
+    (course, index) => index < 2 || course.id === model.course.id,
+  );
+  const courseNodes = quickCourses.map((course) => {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'seg-btn';
@@ -306,7 +323,9 @@ function renderTopSwitchers() {
     button.title = course.title;
     button.setAttribute('aria-pressed', String(course.id === model.course.id));
     button.addEventListener('click', () => {
+      const preference = localStorage.getItem(`language:${course.id}`);
       const lang =
+        course.languages.find(({ id }) => id === preference) ??
         course.languages.find(({ id }) => id === model.language.id) ??
         course.languages[0];
       void activateWorkspace(`${course.id}-${lang.id}`).catch(showError);
@@ -315,7 +334,16 @@ function renderTopSwitchers() {
   });
   courseEl.replaceChildren(...courseNodes);
 
-  const langNodes = model.course.languages.map((language) => {
+  const quickLanguages = model.course.languages
+    .filter(
+      ({ id }) =>
+        id === model.language.id || ['go', 'python', 'javascript'].includes(id),
+    )
+    .sort(
+      (a, b) =>
+        Number(b.id === model.language.id) - Number(a.id === model.language.id),
+    );
+  const langNodes = quickLanguages.slice(0, 3).map((language) => {
     const id = `${model.course.id}-${language.id}`;
     const installed = model.installed.has(id);
     const button = document.createElement('button');
@@ -547,7 +575,7 @@ function renderFiles() {
 }
 
 async function editorFor(code) {
-  const language = await languageExtensions[model.language.id]();
+  const language = (await languageExtensions[model.language.id]?.()) ?? [];
   model.editor?.destroy();
   model.editor = new EditorView({
     doc: code,
@@ -657,8 +685,9 @@ async function openInitialTrack(id) {
   }
 }
 
-async function activateWorkspace(id) {
-  if (model.busy || model.loadingFile || model.profile === id) return;
+async function activateWorkspace(id, reload = false) {
+  if (model.busy || model.loadingFile || (!reload && model.profile === id))
+    return;
   const option = workspaceOptions().find((item) => item.id === id);
   if (!option) return;
 
@@ -688,14 +717,16 @@ async function activateWorkspace(id) {
   byId('file-form').hidden = true;
   byId('file-error').textContent = '';
   byId('filename').placeholder = `server.${language.extension}`;
+  byId('source-folder-label').textContent =
+    `${language.entry.split('/').slice(0, -1).join('/')}/`;
   byId('setup-title').textContent = `${course.shortName} · ${language.title}`;
-  byId('setup-details').textContent =
-    language.id === 'python'
-      ? 'Download the starter and tester over GitHub SSH. The Python starter uses uv.'
-      : 'Download the starter and official tester over GitHub SSH.';
+  byId('setup-details').textContent = model.archived.has(id)
+    ? 'Restore the source files and resume your progress.'
+    : 'Download the starter and official tester over GitHub SSH.';
   byId('log').textContent = 'Run a stage to see the official tester output.';
   setResult('Ready');
   localStorage.setItem(STORAGE.profile, id);
+  localStorage.setItem(`language:${course.id}`, language.id);
   applyStatus(status);
   await Promise.all([
     openInitialTrack(localStorage.getItem(`track:${id}`) ?? 'base'),
@@ -783,9 +814,7 @@ async function initialize() {
   );
   setupDragSplitters();
 
-  const { courses, installed } = await invoke('course_catalog');
-  model.catalog = courses;
-  model.installed = new Set(installed);
+  await refreshCatalog();
   const saved = localStorage.getItem(STORAGE.profile);
   const first =
     workspaceOptions().find(({ id }) => id === saved) ?? workspaceOptions()[0];
@@ -836,6 +865,12 @@ async function run() {
 }
 
 async function prepare() {
+  if (model.archived.has(model.profile)) {
+    await manageLocal(() =>
+      invoke('manage_download', { profile: model.profile, restore: true }),
+    );
+    return;
+  }
   model.busy = true;
   setOutputOpen(true);
   byId('log').textContent = '';
@@ -983,5 +1018,54 @@ window.addEventListener('beforeunload', (event) => {
 byId('workspace-folder').addEventListener('click', () =>
   invoke('open_workspace', { profile: model.profile }).catch(showError),
 );
+
+async function refreshCatalog() {
+  const { courses, installed, archived, root } = await invoke('course_catalog');
+  model.catalog = courses;
+  model.installed = new Set(installed);
+  model.archived = new Set(archived);
+  model.workspaceRoot = root;
+}
+
+async function manageLocal(action) {
+  if (model.busy || model.loadingFile) return;
+  model.busy = true;
+  updateControls();
+  let changed;
+  try {
+    await saveSource();
+    changed = await action();
+    if (changed !== false) await refreshCatalog();
+  } finally {
+    model.busy = false;
+    updateControls();
+  }
+  if (changed !== false) {
+    const options = workspaceOptions();
+    const selected =
+      options.find(({ id }) => id === model.profile) ?? options[0];
+    if (selected) await activateWorkspace(selected.id, true);
+  }
+}
+
+const courseManager = createCourseManager({
+  state: () => model,
+  openLink: (url) => invoke('open_reference', { url }),
+  search: (refresh) => invoke('search_upstream', { refresh }),
+  inspect: (id) => manageLocal(() => invoke('inspect_upstream', { id })),
+  select: async (id, download) => {
+    try {
+      await activateWorkspace(id);
+      if (download) await prepare();
+    } catch (error) {
+      showError(error);
+    }
+  },
+  configure: (reset) =>
+    manageLocal(() => invoke('choose_workspace', { reset })),
+  relocate: (target) => manageLocal(() => invoke('manage_download', target)),
+});
+
+byId('manage-courses').addEventListener('click', () => courseManager.open());
 
 initialize().catch(showError);
