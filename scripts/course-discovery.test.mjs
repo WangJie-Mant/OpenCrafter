@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { courseMatches, catalogLanguages } from '../src/course-discovery.js';
+import { normalizeUiLanguage, translate } from '../src/i18n.js';
 
 const catalog = JSON.parse(
   readFileSync(new URL('../courses/catalog.json', import.meta.url), 'utf8'),
@@ -30,4 +31,19 @@ test('language tracks keep challenge choices independent', () => {
   assert.deepEqual(search('grep', 'ada'), []);
   const languages = catalogLanguages(catalog);
   assert.equal(languages.filter(({ id }) => id === 'go').length, 1);
+});
+
+test('ui translations resolve English and Simplified Chinese with interpolation', () => {
+  assert.equal(normalizeUiLanguage('zh-CN'), 'zh-CN');
+  assert.equal(normalizeUiLanguage('unknown'), 'en');
+  assert.equal(
+    translate('en', 'editor.stageCounter', { current: 2, total: 8 }),
+    'Stage 2 / 8',
+  );
+  assert.equal(
+    translate('zh-CN', 'editor.stageCounter', { current: 2, total: 8 }),
+    '第 2 / 8 关',
+  );
+  assert.equal(translate('zh-CN', 'settings.tabGeneral'), '通用');
+  assert.equal(translate('zh-CN', 'settings.tabDownload'), '下载');
 });

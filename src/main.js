@@ -2,9 +2,14 @@ import { Channel, invoke } from '@tauri-apps/api/core';
 import { basicSetup, EditorView } from 'codemirror';
 import { Compartment, EditorState } from '@codemirror/state';
 import { keymap } from '@codemirror/view';
-import { syntaxHighlighting } from '@codemirror/language';
+import {
+  defaultHighlightStyle,
+  syntaxHighlighting,
+} from '@codemirror/language';
 import { oneDarkHighlightStyle } from '@codemirror/theme-one-dark';
 import { createCourseManager } from './course-manager.js';
+import { normalizeUiLanguage, translate } from './i18n.js';
+import { createSettingsDialog } from './settings-dialog.js';
 import './style.css';
 
 const STORAGE = {
@@ -13,6 +18,9 @@ const STORAGE = {
   outputOpen: 'autocrafter-output-open',
   outputHeight: 'autocrafter-output-height',
   splitRatio: 'autocrafter-split-ratio',
+  uiLanguage: 'autocrafter-ui-language',
+  theme: 'autocrafter-theme',
+  downloadMethod: 'autocrafter-download-method',
 };
 
 const DEFAULT_SPLIT = 42;
@@ -21,7 +29,7 @@ const DEFAULT_OUTPUT_HEIGHT = 210;
 document.querySelector('#app').innerHTML = `
   <header class="topbar">
     <div class="topbar-left">
-      <button id="toggle-sidebar" class="icon-btn" type="button" aria-label="Toggle sidebar" aria-expanded="true" title="Toggle sidebar (⌘B)">
+      <button id="toggle-sidebar" class="icon-btn" type="button" aria-expanded="true">
         <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
           <rect x="1.5" y="2.5" width="13" height="11" rx="2" stroke="currentColor" stroke-width="1.4"/>
           <path d="M5.5 2.5v11" stroke="currentColor" stroke-width="1.4"/>
@@ -32,19 +40,51 @@ document.querySelector('#app').innerHTML = `
         <span class="brand-name">AutoCrafter</span>
       </div>
       <span class="topbar-sep" aria-hidden="true"></span>
-      <button id="manage-courses" type="button" aria-haspopup="dialog">Courses</button>
-      <div id="course-switcher" class="segmented" role="group" aria-label="Challenge"></div>
-      <div id="language-switcher" class="segmented languages" role="group" aria-label="Language"></div>
+      <div class="course-entry-group">
+        <div id="course-picker" class="picker">
+          <button id="course-trigger" class="picker-trigger" type="button" aria-haspopup="listbox" aria-expanded="false">
+            <span id="course-trigger-label" class="picker-label"></span>
+            <span class="picker-chevron" aria-hidden="true">▾</span>
+          </button>
+          <div id="course-popover" class="picker-popover" hidden>
+            <div id="course-popover-search-wrap" class="picker-search-wrap" hidden>
+              <input id="course-popover-search" type="search" autocomplete="off" spellcheck="false">
+            </div>
+            <div id="course-popover-list" class="picker-list" role="listbox"></div>
+          </div>
+        </div>
+        <button id="add-course" class="add-course-btn" type="button" aria-haspopup="dialog">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M8 3.2v9.6M3.2 8h9.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+      <div id="language-picker" class="picker">
+        <button id="language-trigger" class="picker-trigger" type="button" aria-haspopup="listbox" aria-expanded="false">
+          <span id="language-trigger-dot" class="lang-dot" aria-hidden="true"></span>
+          <span id="language-trigger-label" class="picker-label"></span>
+          <span class="picker-chevron" aria-hidden="true">▾</span>
+        </button>
+        <div id="language-popover" class="picker-popover is-language-popover" hidden>
+          <div id="language-popover-list" class="picker-list" role="listbox"></div>
+        </div>
+      </div>
     </div>
     <div class="topbar-right">
       <div class="step-group" role="group" aria-label="Stage navigation">
-        <button id="prev-stage" class="step-btn" type="button" aria-label="Previous stage" title="Previous stage" disabled>‹</button>
-        <button id="next-stage" class="step-btn" type="button" aria-label="Next stage" title="Next stage" disabled>›</button>
+        <button id="prev-stage" class="step-btn" type="button" disabled>‹</button>
+        <button id="next-stage" class="step-btn" type="button" disabled>›</button>
       </div>
-      <button id="run" class="primary" type="button" title="Save and run tests (⌘↵)" disabled>
+      <button id="run" class="primary" type="button" disabled>
         <span class="run-glyph" aria-hidden="true">▶</span>
-        <span>Run tests</span>
+        <span id="run-label"></span>
         <kbd>⌘↵</kbd>
+      </button>
+      <button id="open-settings" class="icon-btn" type="button" aria-haspopup="dialog">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <circle cx="8" cy="8" r="2.2" stroke="currentColor" stroke-width="1.4"/>
+          <path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
       </button>
     </div>
   </header>
@@ -52,7 +92,7 @@ document.querySelector('#app').innerHTML = `
     <aside class="sidebar" aria-label="Tracks and stages">
       <div class="sidebar-top">
         <div class="progress-row">
-          <span class="progress-title">Course progress</span>
+          <span id="progress-title" class="progress-title"></span>
           <span id="progress-label" class="progress-count">0 / 0</span>
         </div>
         <progress id="progress" aria-label="Course progress" max="1" value="0"></progress>
@@ -61,7 +101,7 @@ document.querySelector('#app').innerHTML = `
             <circle cx="7" cy="7" r="4.8" stroke="currentColor" stroke-width="1.4"/>
             <path d="m10.7 10.7 3.3 3.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
           </svg>
-          <input id="stage-filter" type="search" placeholder="Filter stages…" aria-label="Filter stages" autocomplete="off" spellcheck="false">
+          <input id="stage-filter" type="search" autocomplete="off" spellcheck="false">
           <kbd class="filter-kbd">⌘K</kbd>
         </div>
       </div>
@@ -70,23 +110,23 @@ document.querySelector('#app').innerHTML = `
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
           <path d="M1.5 3.5A1.5 1.5 0 0 1 3 2h3l1.5 1.5H13A1.5 1.5 0 0 1 14.5 5v7.5A1.5 1.5 0 0 1 13 14H3a1.5 1.5 0 0 1-1.5-1.5v-9Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
         </svg>
-        <span>Open workspace folder</span>
+        <span id="workspace-folder-label"></span>
       </button>
     </aside>
     <main class="main">
       <section id="setup" class="setup" hidden>
         <div class="setup-card">
-          <span class="setup-badge">Setup required</span>
-          <h1 id="setup-title">Download workspace</h1>
-          <p id="setup-details">Download the starter and official tester over GitHub SSH.</p>
+          <span id="setup-badge" class="setup-badge"></span>
+          <h1 id="setup-title"></h1>
+          <p id="setup-details"></p>
           <code id="setup-path" class="setup-path"></code>
-          <button id="prepare" class="primary" type="button">Download course</button>
+          <button id="prepare" class="primary" type="button"></button>
         </div>
       </section>
       <div id="workbench" class="workbench" hidden>
         <section class="instructions" aria-labelledby="stage-title">
           <div class="section-bar">
-            <span id="track-crumb" class="track-crumb">Instructions</span>
+            <span id="track-crumb" class="track-crumb"></span>
             <span id="stage-label" class="stage-counter"></span>
           </div>
           <article id="instructions-article">
@@ -94,7 +134,7 @@ document.querySelector('#app').innerHTML = `
             <div id="description" class="markdown"></div>
             <div id="stage-next-wrap" class="stage-next-wrap" hidden>
               <button id="next" class="next-btn" type="button">
-                <span>Continue to <strong id="next-stage-name">next stage</strong></span>
+                <span><span id="continue-prefix"></span> <strong id="next-stage-name"></strong></span>
                 <span aria-hidden="true">→</span>
               </button>
             </div>
@@ -105,18 +145,18 @@ document.querySelector('#app').innerHTML = `
           <div class="section-bar editor-bar">
             <div class="tabs-scroll">
               <div id="file-tabs" class="file-tabs" role="tablist" aria-label="Source files"></div>
-              <button id="new-file" class="tab-add" type="button" aria-label="New source file" title="New source file">+</button>
+              <button id="new-file" class="tab-add" type="button">+</button>
             </div>
             <div class="editor-actions">
               <span id="file-state" class="file-state"></span>
-              <button id="save" class="save-btn" type="button" title="Save file (⌘S)" disabled>Save <kbd>⌘S</kbd></button>
+              <button id="save" class="save-btn" type="button" disabled><span id="save-label"></span> <kbd>⌘S</kbd></button>
             </div>
           </div>
           <form id="file-form" class="file-form" hidden>
-            <label for="filename">New file in <code id="source-folder-label"></code></label>
+            <label for="filename"><span id="new-file-label"></span> <code id="source-folder-label"></code></label>
             <input id="filename" placeholder="server.go" autocomplete="off" spellcheck="false" required>
-            <button type="submit" class="primary-sm">Create</button>
-            <button id="cancel-file" type="button">Cancel</button>
+            <button id="create-file-btn" type="submit" class="primary-sm"></button>
+            <button id="cancel-file" type="button"></button>
             <span id="file-error" class="file-error" role="alert"></span>
           </form>
           <div id="editor"></div>
@@ -126,19 +166,19 @@ document.querySelector('#app').innerHTML = `
         <div id="splitter-h" class="splitter-h" role="separator" aria-orientation="horizontal" aria-label="Resize test output" title="Drag to resize output"></div>
         <div class="section-bar output-bar">
           <div class="output-left">
-            <button id="toggle-output" class="output-toggle" type="button" aria-expanded="false" aria-controls="log" title="Toggle test output (⌘J)">
+            <button id="toggle-output" class="output-toggle" type="button" aria-expanded="false" aria-controls="log">
               <span id="output-chevron" class="chevron" aria-hidden="true">▸</span>
-              <span id="output-heading">Test output</span>
+              <span id="output-heading"></span>
               <kbd>⌘J</kbd>
             </button>
-            <span id="result" role="status">Ready</span>
+            <span id="result" role="status"></span>
           </div>
           <div class="output-actions">
-            <button id="output-next" class="next-inline" type="button" hidden>Next stage →</button>
-            <button id="clear-log" class="ghost-btn" type="button" title="Clear output">Clear</button>
+            <button id="output-next" class="next-inline" type="button" hidden></button>
+            <button id="clear-log" class="ghost-btn" type="button"></button>
           </div>
         </div>
-        <pre id="log" tabindex="0" aria-label="Command output" hidden>Run a stage to see the official tester output.</pre>
+        <pre id="log" tabindex="0" aria-label="Command output" hidden></pre>
       </section>
     </main>
   </div>
@@ -146,6 +186,9 @@ document.querySelector('#app').innerHTML = `
 
 const byId = (id) => document.getElementById(id);
 const readOnly = new Compartment();
+const editorTheme = new Compartment();
+const colorSchemeMedia = window.matchMedia('(prefers-color-scheme: light)');
+
 const languageExtensions = {
   rust: () => import('@codemirror/lang-rust').then(({ rust }) => rust()),
   typescript: () =>
@@ -161,6 +204,14 @@ const languageExtensions = {
     ),
 };
 
+function normalizeTheme(value) {
+  return value === 'light' || value === 'system' ? value : 'dark';
+}
+
+function normalizeDownloadMethod(value) {
+  return value === 'https' ? 'https' : 'ssh';
+}
+
 const model = {
   catalog: [],
   installed: new Set(),
@@ -172,6 +223,8 @@ const model = {
   track: '',
   openTracks: new Set(['base']),
   filter: '',
+  coursePopoverFilter: '',
+  openPicker: null,
   ready: false,
   stages: [],
   completed: [],
@@ -184,10 +237,53 @@ const model = {
   loadingFile: false,
   outputOpen: false,
   sidebarCollapsed: false,
+  uiLanguage: normalizeUiLanguage(localStorage.getItem(STORAGE.uiLanguage)),
+  theme: normalizeTheme(localStorage.getItem(STORAGE.theme)),
+  downloadMethod: normalizeDownloadMethod(
+    localStorage.getItem(STORAGE.downloadMethod),
+  ),
+  resultKey: 'output.ready',
+  resultKind: '',
+  logPlaceholder: true,
 };
+
+const t = (key, params) => translate(model.uiLanguage, key, params);
 
 const isDirty = () =>
   Boolean(model.editor && model.editor.state.doc.toString() !== model.saved);
+
+function resolvedTheme() {
+  if (model.theme === 'system') {
+    return colorSchemeMedia.matches ? 'light' : 'dark';
+  }
+  return model.theme;
+}
+
+function editorThemeExtensions() {
+  const isDark = resolvedTheme() === 'dark';
+  return [
+    EditorView.darkTheme.of(isDark),
+    syntaxHighlighting(isDark ? oneDarkHighlightStyle : defaultHighlightStyle),
+  ];
+}
+
+function applyTheme(theme = model.theme) {
+  model.theme = normalizeTheme(theme);
+  localStorage.setItem(STORAGE.theme, model.theme);
+  const resolved = resolvedTheme();
+  document.documentElement.dataset.theme = resolved;
+  const schemeMeta = document.querySelector('meta[name="color-scheme"]');
+  if (schemeMeta) schemeMeta.setAttribute('content', resolved);
+  if (model.editor) {
+    model.editor.dispatch({
+      effects: editorTheme.reconfigure(editorThemeExtensions()),
+    });
+  }
+}
+
+colorSchemeMedia.addEventListener('change', () => {
+  if (model.theme === 'system') applyTheme('system');
+});
 
 function currentTrack() {
   if (!model.course) return null;
@@ -226,6 +322,219 @@ function applyOutputHeight(px) {
   return clamped;
 }
 
+function closePickers(restoreFocus = false) {
+  const active = model.openPicker;
+  if (!active) return;
+  model.openPicker = null;
+  byId('course-popover').hidden = true;
+  byId('language-popover').hidden = true;
+  byId('course-trigger').setAttribute('aria-expanded', 'false');
+  byId('language-trigger').setAttribute('aria-expanded', 'false');
+  if (restoreFocus) {
+    byId(active === 'course' ? 'course-trigger' : 'language-trigger').focus();
+  }
+}
+
+function openPicker(kind) {
+  if (model.busy || model.loadingFile) return;
+  if (model.openPicker === kind) {
+    closePickers();
+    return;
+  }
+  closePickers();
+  model.openPicker = kind;
+  if (kind === 'course') {
+    model.coursePopoverFilter = '';
+    const searchInput = byId('course-popover-search');
+    searchInput.value = '';
+    renderCoursePopover();
+    byId('course-popover').hidden = false;
+    byId('course-trigger').setAttribute('aria-expanded', 'true');
+    if (model.catalog.length > 5) {
+      searchInput.focus();
+    } else {
+      byId('course-popover-list')
+        .querySelector('[aria-selected="true"]')
+        ?.focus();
+    }
+  } else {
+    renderLanguagePopover();
+    byId('language-popover').hidden = false;
+    byId('language-trigger').setAttribute('aria-expanded', 'true');
+    byId('language-popover-list')
+      .querySelector('[aria-selected="true"]')
+      ?.focus();
+  }
+}
+
+function renderCoursePopover() {
+  const listEl = byId('course-popover-list');
+  const searchWrap = byId('course-popover-search-wrap');
+  const searchInput = byId('course-popover-search');
+  searchInput.placeholder = t('topbar.courseFilterPlaceholder');
+  searchInput.setAttribute('aria-label', t('topbar.courseFilterPlaceholder'));
+  searchWrap.hidden = model.catalog.length <= 5;
+
+  const query = model.coursePopoverFilter.trim().toLowerCase();
+  const filtered = model.catalog.filter((course) => {
+    if (!query) return true;
+    return [
+      course.id,
+      course.shortName,
+      course.title,
+      ...(course.aliases ?? []),
+    ]
+      .join(' ')
+      .toLowerCase()
+      .includes(query);
+  });
+
+  if (!filtered.length) {
+    const empty = document.createElement('p');
+    empty.className = 'picker-empty';
+    empty.textContent = t('topbar.noCoursesMatch');
+    listEl.replaceChildren(empty);
+    return;
+  }
+
+  const nodes = filtered.map((course) => {
+    const isActive = model.course?.id === course.id;
+    const downloadedCount = course.languages.filter(({ id }) =>
+      model.installed.has(`${course.id}-${id}`),
+    ).length;
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.role = 'option';
+    btn.className = 'picker-option';
+    btn.setAttribute('aria-selected', String(isActive));
+
+    const left = document.createElement('span');
+    left.className = 'picker-option-main';
+    const title = document.createElement('span');
+    title.className = 'picker-option-title';
+    title.textContent = course.shortName;
+    const sub = document.createElement('span');
+    sub.className = 'picker-option-sub';
+    sub.textContent = course.title;
+    left.append(title, sub);
+
+    const right = document.createElement('span');
+    right.className = 'picker-option-meta';
+    if (downloadedCount > 0) {
+      const badge = document.createElement('span');
+      badge.className = 'picker-badge is-downloaded';
+      badge.textContent = t('manager.downloadedCount', {
+        count: downloadedCount,
+      });
+      right.append(badge);
+    }
+    const check = document.createElement('span');
+    check.className = 'picker-check';
+    check.setAttribute('aria-hidden', 'true');
+    check.textContent = isActive ? '✓' : '';
+    right.append(check);
+
+    btn.append(left, right);
+    btn.addEventListener('click', () => {
+      closePickers();
+      const preference = localStorage.getItem(`language:${course.id}`);
+      const lang =
+        course.languages.find(({ id }) => id === preference) ??
+        course.languages.find(({ id }) => id === model.language?.id) ??
+        course.languages[0];
+      void activateWorkspace(`${course.id}-${lang.id}`).catch(showError);
+    });
+    return btn;
+  });
+
+  listEl.replaceChildren(...nodes);
+}
+
+function renderLanguagePopover() {
+  const listEl = byId('language-popover-list');
+  if (!model.course || !model.language) {
+    listEl.replaceChildren();
+    return;
+  }
+
+  const languages = model.course.languages;
+  listEl.classList.toggle('is-grid', languages.length >= 8);
+
+  const nodes = languages.map((language) => {
+    const id = `${model.course.id}-${language.id}`;
+    const installed = model.installed.has(id);
+    const isActive = language.id === model.language.id;
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.role = 'option';
+    btn.className = 'picker-option is-lang';
+    btn.setAttribute('aria-selected', String(isActive));
+    btn.title = `${language.title} · ${installed ? t('topbar.languageDownloaded') : t('topbar.languageNotDownloaded')}`;
+
+    const left = document.createElement('span');
+    left.className = 'picker-option-lang';
+    const dot = document.createElement('span');
+    dot.className = installed ? 'lang-dot is-installed' : 'lang-dot';
+    dot.setAttribute('aria-hidden', 'true');
+    const name = document.createElement('span');
+    name.textContent = language.title;
+    left.append(dot, name);
+
+    const check = document.createElement('span');
+    check.className = 'picker-check';
+    check.setAttribute('aria-hidden', 'true');
+    check.textContent = isActive ? '✓' : '';
+
+    btn.append(left, check);
+    btn.addEventListener('click', () => {
+      closePickers();
+      void activateWorkspace(id).catch(showError);
+    });
+    return btn;
+  });
+
+  listEl.replaceChildren(...nodes);
+}
+
+function renderTopSwitchers() {
+  const courseTrigger = byId('course-trigger');
+  const langTrigger = byId('language-trigger');
+  if (!model.course || !model.language) {
+    byId('course-trigger-label').textContent = '';
+    byId('language-trigger-label').textContent = '';
+    courseTrigger.disabled = true;
+    langTrigger.disabled = true;
+    return;
+  }
+
+  byId('course-trigger-label').textContent = model.course.shortName;
+  courseTrigger.title = model.course.title;
+
+  const installed = model.installed.has(model.profile);
+  byId('language-trigger-label').textContent = model.language.title;
+  byId('language-trigger-dot').className = installed
+    ? 'lang-dot is-installed'
+    : 'lang-dot';
+  langTrigger.title = `${model.language.title} · ${installed ? t('topbar.languageDownloaded') : t('topbar.languageNotDownloaded')}`;
+
+  if (model.openPicker === 'course') renderCoursePopover();
+  if (model.openPicker === 'language') renderLanguagePopover();
+}
+
+function updateSetupCopy() {
+  const isArchived = model.archived.has(model.profile);
+  byId('setup-badge').textContent = isArchived
+    ? t('setup.restoreBadge')
+    : t('setup.badge');
+  byId('setup-details').textContent = isArchived
+    ? t('setup.restoreDetails')
+    : model.downloadMethod === 'https'
+      ? t('setup.httpsDetails')
+      : t('setup.sshDetails');
+}
+
 function updateControls() {
   const unavailable = model.busy || model.loadingFile;
   const dirty = isDirty();
@@ -245,23 +554,24 @@ function updateControls() {
     currentIndex >= model.stages.length - 1;
   byId('new-file').disabled = unavailable || !model.ready;
   byId('prepare').disabled = unavailable;
-  byId('manage-courses').disabled = unavailable || !model.catalog.length;
+  byId('add-course').disabled = unavailable || !model.catalog.length;
+  byId('course-trigger').disabled = unavailable || !model.catalog.length;
+  byId('language-trigger').disabled = unavailable || !model.course;
   byId('prepare').textContent = model.busy
-    ? 'Working…'
+    ? t('setup.workingBtn')
     : model.archived.has(model.profile)
-      ? 'Restore workspace'
-      : 'Download course';
+      ? t('setup.restoreBtn')
+      : t('setup.downloadBtn');
   byId('workspace-folder').disabled = unavailable || !model.ready;
 
-  for (const btn of byId('course-switcher').children) {
-    btn.disabled = unavailable;
-  }
-  for (const btn of byId('language-switcher').children) {
-    btn.disabled = unavailable;
-  }
+  if (unavailable) closePickers();
 
   const stateEl = byId('file-state');
-  stateEl.textContent = dirty ? 'Unsaved' : model.file ? 'Saved' : '';
+  stateEl.textContent = dirty
+    ? t('editor.unsaved')
+    : model.file
+      ? t('editor.saved')
+      : '';
   stateEl.classList.toggle('is-dirty', dirty);
 
   for (const tab of byId('file-tabs').children) {
@@ -277,14 +587,20 @@ function updateControls() {
   }
 }
 
-function setResult(text, kind = '') {
+function setResultStatus(key, kind = '') {
+  model.resultKey = key;
+  model.resultKind = kind;
   const el = byId('result');
-  el.textContent = text;
+  el.textContent = t(key);
   el.className = kind;
 }
 
 function appendLog(text) {
   const log = byId('log');
+  if (model.logPlaceholder) {
+    log.textContent = '';
+    model.logPlaceholder = false;
+  }
   // eslint-disable-next-line no-control-regex -- ANSI terminal sequences start with ESC.
   const clean = text.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '');
   log.textContent = (log.textContent + clean).slice(-150_000);
@@ -299,73 +615,8 @@ function commandLog() {
 
 function showError(error) {
   setOutputOpen(true);
-  setResult('Error', 'error');
+  setResultStatus('output.error', 'error');
   appendLog(`\n${String(error)}\n`);
-}
-
-function renderTopSwitchers() {
-  const courseEl = byId('course-switcher');
-  const langEl = byId('language-switcher');
-  if (!model.course || !model.language) {
-    courseEl.replaceChildren();
-    langEl.replaceChildren();
-    return;
-  }
-
-  const quickCourses = model.catalog.filter(
-    (course, index) => index < 2 || course.id === model.course.id,
-  );
-  const courseNodes = quickCourses.map((course) => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'seg-btn';
-    button.textContent = course.shortName;
-    button.title = course.title;
-    button.setAttribute('aria-pressed', String(course.id === model.course.id));
-    button.addEventListener('click', () => {
-      const preference = localStorage.getItem(`language:${course.id}`);
-      const lang =
-        course.languages.find(({ id }) => id === preference) ??
-        course.languages.find(({ id }) => id === model.language.id) ??
-        course.languages[0];
-      void activateWorkspace(`${course.id}-${lang.id}`).catch(showError);
-    });
-    return button;
-  });
-  courseEl.replaceChildren(...courseNodes);
-
-  const quickLanguages = model.course.languages
-    .filter(
-      ({ id }) =>
-        id === model.language.id || ['go', 'python', 'javascript'].includes(id),
-    )
-    .sort(
-      (a, b) =>
-        Number(b.id === model.language.id) - Number(a.id === model.language.id),
-    );
-  const langNodes = quickLanguages.slice(0, 3).map((language) => {
-    const id = `${model.course.id}-${language.id}`;
-    const installed = model.installed.has(id);
-    const button = document.createElement('button');
-    const dot = document.createElement('span');
-    const text = document.createElement('span');
-    button.type = 'button';
-    button.className = 'seg-btn';
-    button.setAttribute(
-      'aria-pressed',
-      String(language.id === model.language.id),
-    );
-    button.title = `${language.title} · ${installed ? 'Downloaded' : 'Download required'}`;
-    dot.className = installed ? 'lang-dot is-installed' : 'lang-dot';
-    dot.setAttribute('aria-hidden', 'true');
-    text.textContent = language.title;
-    button.append(dot, text);
-    button.addEventListener('click', () => {
-      void activateWorkspace(id).catch(showError);
-    });
-    return button;
-  });
-  langEl.replaceChildren(...langNodes);
 }
 
 function renderNavigation() {
@@ -452,7 +703,7 @@ function renderNavigation() {
         button.className = 'stage-item';
         button.disabled = !model.ready;
         if (!model.ready) {
-          button.title = 'Download course to open stage';
+          button.title = t('sidebar.downloadToOpen');
         }
         step.className = completed ? 'step step-done' : 'step';
         step.textContent = completed ? '✓' : String(index + 1).padStart(2, '0');
@@ -479,7 +730,7 @@ function renderNavigation() {
   if (query && shownTracks === 0) {
     const empty = document.createElement('p');
     empty.className = 'empty-stages';
-    empty.textContent = 'No matching stages.';
+    empty.textContent = t('sidebar.noStages');
     list.append(empty);
   }
 
@@ -497,9 +748,25 @@ function renderNavigation() {
 
   byId('stage-next-wrap').hidden = !canAdvance;
   byId('output-next').hidden = !canAdvance;
-  if (nextStage) {
-    byId('next-stage-name').textContent = nextStage.title;
+  byId('next-stage-name').textContent = nextStage
+    ? nextStage.title
+    : t('editor.nextStageDefault');
+}
+
+function updateStageCounter() {
+  const track = currentTrack();
+  if (!track || !model.stage) {
+    byId('track-crumb').textContent = t('editor.instructions');
+    byId('stage-label').textContent = '';
+    return;
   }
+  const index = track.stages.findIndex((stage) => stage.slug === model.stage);
+  if (index < 0) return;
+  byId('track-crumb').textContent = track.title;
+  byId('stage-label').textContent = t('editor.stageCounter', {
+    current: index + 1,
+    total: track.stages.length,
+  });
 }
 
 async function selectStage(slug, trackId) {
@@ -521,13 +788,11 @@ async function selectStage(slug, trackId) {
   localStorage.setItem(`track:${model.profile}`, ownerTrack.id);
 
   renderNavigation();
+  updateStageCounter();
 
   const stage = ownerTrack.stages[index];
-  byId('track-crumb').textContent = ownerTrack.title;
-  byId('stage-label').textContent =
-    `Stage ${index + 1} / ${ownerTrack.stages.length}`;
   byId('stage-title').textContent = stage.title;
-  byId('description').textContent = 'Loading instructions…';
+  byId('description').textContent = t('editor.loadingInstructions');
   byId('instructions-article').scrollTop = 0;
 
   const profile = model.profile;
@@ -599,9 +864,8 @@ async function editorFor(code) {
       ]),
       basicSetup,
       language,
-      syntaxHighlighting(oneDarkHighlightStyle),
+      editorTheme.of(editorThemeExtensions()),
       readOnly.of(EditorState.readOnly.of(false)),
-      EditorView.darkTheme.of(true),
       EditorView.contentAttributes.of({ 'aria-label': 'Source code' }),
       EditorView.updateListener.of((update) => {
         if (update.docChanged) queueMicrotask(updateControls);
@@ -663,6 +927,7 @@ function applyStatus(status) {
   byId('workbench').hidden = !status.ready;
   renderTopSwitchers();
   renderFiles();
+  updateSetupCopy();
   updateControls();
 }
 
@@ -712,6 +977,7 @@ async function activateWorkspace(id, reload = false) {
     editor: null,
     saved: '',
     filter: '',
+    logPlaceholder: true,
   });
   byId('stage-filter').value = '';
   byId('file-form').hidden = true;
@@ -720,11 +986,8 @@ async function activateWorkspace(id, reload = false) {
   byId('source-folder-label').textContent =
     `${language.entry.split('/').slice(0, -1).join('/')}/`;
   byId('setup-title').textContent = `${course.shortName} · ${language.title}`;
-  byId('setup-details').textContent = model.archived.has(id)
-    ? 'Restore the source files and resume your progress.'
-    : 'Download the starter and official tester over GitHub SSH.';
-  byId('log').textContent = 'Run a stage to see the official tester output.';
-  setResult('Ready');
+  byId('log').textContent = t('output.placeholder');
+  setResultStatus('output.ready');
   localStorage.setItem(STORAGE.profile, id);
   localStorage.setItem(`language:${course.id}`, language.id);
   applyStatus(status);
@@ -799,7 +1062,61 @@ function setupDragSplitters() {
   });
 }
 
+function applyTranslations() {
+  document.documentElement.lang = model.uiLanguage;
+
+  byId('toggle-sidebar').setAttribute('aria-label', t('topbar.toggleSidebar'));
+  byId('toggle-sidebar').title = `${t('topbar.toggleSidebar')} (⌘B)`;
+  byId('course-trigger').setAttribute('aria-label', t('topbar.courseLabel'));
+  byId('add-course').setAttribute('aria-label', t('topbar.addCourse'));
+  byId('add-course').title = t('topbar.addCourse');
+  byId('language-trigger').setAttribute(
+    'aria-label',
+    t('topbar.languageLabel'),
+  );
+  byId('prev-stage').setAttribute('aria-label', t('topbar.prevStage'));
+  byId('prev-stage').title = t('topbar.prevStage');
+  byId('next-stage').setAttribute('aria-label', t('topbar.nextStage'));
+  byId('next-stage').title = t('topbar.nextStage');
+  byId('run-label').textContent = t('topbar.runTests');
+  byId('run').title = t('topbar.runTestsTitle');
+  byId('open-settings').setAttribute('aria-label', t('topbar.settings'));
+  byId('open-settings').title = t('topbar.settingsTitle');
+
+  byId('progress-title').textContent = t('sidebar.progress');
+  byId('stage-filter').placeholder = t('sidebar.filterPlaceholder');
+  byId('stage-filter').setAttribute('aria-label', t('sidebar.filterAria'));
+  byId('workspace-folder-label').textContent = t('sidebar.openFolder');
+
+  byId('continue-prefix').textContent = t('editor.continueTo');
+  byId('new-file').setAttribute('aria-label', t('editor.newFileTitle'));
+  byId('new-file').title = t('editor.newFileTitle');
+  byId('save-label').textContent = t('editor.save');
+  byId('save').title = t('editor.saveTitle');
+  byId('new-file-label').textContent = t('editor.newFileIn');
+  byId('create-file-btn').textContent = t('editor.create');
+  byId('cancel-file').textContent = t('editor.cancel');
+
+  byId('output-heading').textContent = t('output.heading');
+  byId('toggle-output').title = t('output.toggleTitle');
+  byId('output-next').textContent = t('output.nextStage');
+  byId('clear-log').textContent = t('output.clear');
+  if (model.logPlaceholder) {
+    byId('log').textContent = t('output.placeholder');
+  }
+  setResultStatus(model.resultKey, model.resultKind);
+
+  updateSetupCopy();
+  renderTopSwitchers();
+  renderNavigation();
+  updateStageCounter();
+  updateControls();
+  courseManager.refreshView();
+  settingsDialog.refresh();
+}
+
 async function initialize() {
+  applyTheme(model.theme);
   setSidebarCollapsed(localStorage.getItem(STORAGE.sidebar) === '1');
   setOutputOpen(localStorage.getItem(STORAGE.outputOpen) === '1');
   const savedSplit = Number(localStorage.getItem(STORAGE.splitRatio));
@@ -813,6 +1130,7 @@ async function initialize() {
       : DEFAULT_OUTPUT_HEIGHT,
   );
   setupDragSplitters();
+  applyTranslations();
 
   await refreshCatalog();
   const saved = localStorage.getItem(STORAGE.profile);
@@ -840,8 +1158,9 @@ async function run() {
   const slug = model.stage;
   model.busy = true;
   setOutputOpen(true);
+  model.logPlaceholder = false;
   byId('log').textContent = '';
-  setResult('Running…', 'running');
+  setResultStatus('output.running', 'running');
   updateControls();
   try {
     await saveSource();
@@ -851,8 +1170,8 @@ async function run() {
       log: commandLog(),
     });
     model.completed = result.completed;
-    setResult(
-      result.passed ? 'Passed' : 'Failed',
+    setResultStatus(
+      result.passed ? 'output.passed' : 'output.failed',
       result.passed ? 'passed' : 'error',
     );
     renderNavigation();
@@ -873,8 +1192,9 @@ async function prepare() {
   }
   model.busy = true;
   setOutputOpen(true);
+  model.logPlaceholder = false;
   byId('log').textContent = '';
-  setResult('Setting up…', 'running');
+  setResultStatus('output.settingUp', 'running');
   updateControls();
   let status;
   try {
@@ -883,7 +1203,7 @@ async function prepare() {
       log: commandLog(),
     });
     status = await invoke('workspace_status', { profile: model.profile });
-    setResult('Workspace ready', 'passed');
+    setResultStatus('output.workspaceReady', 'passed');
   } catch (error) {
     showError(error);
   } finally {
@@ -905,6 +1225,46 @@ function closeFileForm() {
   byId('filename').value = '';
 }
 
+byId('course-trigger').addEventListener('click', () => openPicker('course'));
+byId('language-trigger').addEventListener('click', () =>
+  openPicker('language'),
+);
+byId('course-popover-search').addEventListener('input', (event) => {
+  model.coursePopoverFilter = event.target.value;
+  renderCoursePopover();
+});
+
+for (const popoverId of ['course-popover', 'language-popover']) {
+  byId(popoverId).addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closePickers(true);
+      return;
+    }
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    const items = [
+      ...byId(popoverId).querySelectorAll('.picker-option:not(:disabled)'),
+    ];
+    if (!items.length) return;
+    event.preventDefault();
+    const idx = items.indexOf(document.activeElement);
+    const delta = event.key === 'ArrowDown' ? 1 : -1;
+    const next =
+      idx < 0
+        ? delta > 0
+          ? 0
+          : items.length - 1
+        : (idx + delta + items.length) % items.length;
+    items[next].focus();
+  });
+}
+
+document.addEventListener('pointerdown', (event) => {
+  if (model.openPicker && !event.target.closest('.picker')) {
+    closePickers();
+  }
+});
+
 byId('save').addEventListener('click', save);
 byId('run').addEventListener('click', run);
 byId('prepare').addEventListener('click', () => prepare().catch(showError));
@@ -920,8 +1280,9 @@ byId('toggle-output').addEventListener('click', () =>
   setOutputOpen(!model.outputOpen),
 );
 byId('clear-log').addEventListener('click', () => {
+  model.logPlaceholder = false;
   byId('log').textContent = '';
-  if (!model.busy) setResult('Ready');
+  if (!model.busy) setResultStatus('output.ready');
 });
 
 byId('stage-filter').addEventListener('input', (event) => {
@@ -986,6 +1347,11 @@ byId('description').addEventListener('click', (event) => {
 });
 
 document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && model.openPicker) {
+    event.preventDefault();
+    closePickers(true);
+    return;
+  }
   if (event.defaultPrevented || !(event.metaKey || event.ctrlKey)) return;
   const key = event.key.toLowerCase();
   if (key === 's') {
@@ -1005,6 +1371,9 @@ document.addEventListener('keydown', (event) => {
     setSidebarCollapsed(false);
     byId('stage-filter').focus();
     byId('stage-filter').select();
+  } else if (key === ',') {
+    event.preventDefault();
+    settingsDialog.open('general');
   }
 });
 
@@ -1025,6 +1394,7 @@ async function refreshCatalog() {
   model.installed = new Set(installed);
   model.archived = new Set(archived);
   model.workspaceRoot = root;
+  settingsDialog.refresh();
 }
 
 async function manageLocal(action) {
@@ -1050,6 +1420,7 @@ async function manageLocal(action) {
 
 const courseManager = createCourseManager({
   state: () => model,
+  t,
   openLink: (url) => invoke('open_reference', { url }),
   search: (refresh) => invoke('search_upstream', { refresh }),
   inspect: (id) => manageLocal(() => invoke('inspect_upstream', { id })),
@@ -1061,11 +1432,36 @@ const courseManager = createCourseManager({
       showError(error);
     }
   },
-  configure: (reset) =>
-    manageLocal(() => invoke('choose_workspace', { reset })),
   relocate: (target) => manageLocal(() => invoke('manage_download', target)),
 });
 
-byId('manage-courses').addEventListener('click', () => courseManager.open());
+const settingsDialog = createSettingsDialog({
+  state: () => model,
+  t,
+  onUiLanguageChange: (lang) => {
+    model.uiLanguage = normalizeUiLanguage(lang);
+    localStorage.setItem(STORAGE.uiLanguage, model.uiLanguage);
+    applyTranslations();
+  },
+  onThemeChange: (theme) => {
+    applyTheme(theme);
+  },
+  onDownloadMethodChange: (method) => {
+    model.downloadMethod = normalizeDownloadMethod(method);
+    localStorage.setItem(STORAGE.downloadMethod, model.downloadMethod);
+    updateSetupCopy();
+  },
+  onChooseWorkspace: (reset) =>
+    manageLocal(() => invoke('choose_workspace', { reset })),
+});
+
+byId('add-course').addEventListener('click', () => {
+  closePickers();
+  courseManager.open();
+});
+byId('open-settings').addEventListener('click', () => {
+  closePickers();
+  settingsDialog.open('general');
+});
 
 initialize().catch(showError);
