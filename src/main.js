@@ -15,6 +15,7 @@ import {
   translate,
 } from './i18n.js';
 import { createSettingsDialog } from './settings-dialog.js';
+import { createSetupProgressView } from './setup-progress.js';
 import './style.css';
 
 const STORAGE = {
@@ -25,7 +26,6 @@ const STORAGE = {
   splitRatio: 'autocrafter-split-ratio',
   uiLanguage: 'autocrafter-ui-language',
   courseLanguage: 'autocrafter-course-language',
-  translationSource: 'autocrafter-translation-source',
   theme: 'autocrafter-theme',
   downloadMethod: 'autocrafter-download-method',
 };
@@ -88,9 +88,9 @@ document.querySelector('#app').innerHTML = `
         <kbd>⌘↵</kbd>
       </button>
       <button id="open-settings" class="icon-btn" type="button" aria-haspopup="dialog">
-        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <circle cx="8" cy="8" r="2.2" stroke="currentColor" stroke-width="1.4"/>
-          <path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/>
+          <circle cx="12" cy="12" r="3"/>
         </svg>
       </button>
     </div>
@@ -126,8 +126,18 @@ document.querySelector('#app').innerHTML = `
           <span id="setup-badge" class="setup-badge"></span>
           <h1 id="setup-title"></h1>
           <p id="setup-details"></p>
-          <code id="setup-path" class="setup-path"></code>
-          <button id="prepare" class="primary" type="button"></button>
+          <div class="folder-path-bar setup-path-bar">
+            <span class="folder-path-icon" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 6a2 2 0 0 1 2-2h4.2a2 2 0 0 1 1.4.6L12 6h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6Z"/>
+              </svg>
+            </span>
+            <code id="setup-path" class="folder-path-text"></code>
+          </div>
+          <div id="setup-progress-wrap" hidden></div>
+          <div id="setup-actions" class="setup-actions">
+            <button id="prepare" class="primary" type="button"></button>
+          </div>
         </div>
       </section>
       <div id="workbench" class="workbench" hidden>
@@ -247,14 +257,14 @@ const model = {
   saved: '',
   busy: false,
   loadingFile: false,
+  setupActive: false,
+  setupFailed: false,
   outputOpen: false,
   sidebarCollapsed: false,
   uiLanguage: normalizeUiLanguage(localStorage.getItem(STORAGE.uiLanguage)),
   courseLanguage: normalizeCourseLanguage(
     localStorage.getItem(STORAGE.courseLanguage),
   ),
-  translationSource: localStorage.getItem(STORAGE.translationSource) ?? '',
-  translationStatus: null,
   llmTranslation: null,
   theme: normalizeTheme(localStorage.getItem(STORAGE.theme)),
   downloadMethod: normalizeDownloadMethod(
@@ -266,6 +276,9 @@ const model = {
 };
 
 const t = (key, params) => translate(model.uiLanguage, key, params);
+const setupProgressView = createSetupProgressView(byId('setup-progress-wrap'), {
+  t,
+});
 
 const isDirty = () =>
   Boolean(model.editor && model.editor.state.doc.toString() !== model.saved);
@@ -577,9 +590,12 @@ function updateControls() {
   byId('language-trigger').disabled = unavailable || !model.course;
   byId('prepare').textContent = model.busy
     ? t('setup.workingBtn')
-    : model.archived.has(model.profile)
-      ? t('setup.restoreBtn')
-      : t('setup.downloadBtn');
+    : model.setupFailed
+      ? t('setup.retry')
+      : model.archived.has(model.profile)
+        ? t('setup.restoreBtn')
+        : t('setup.downloadBtn');
+  byId('setup-actions').hidden = model.setupActive && !model.setupFailed;
   byId('workspace-folder').disabled = unavailable || !model.ready;
 
   if (unavailable) closePickers();
@@ -820,8 +836,6 @@ async function selectStage(slug, trackId) {
 const courseLocale = () =>
   resolveCourseLanguage(model.courseLanguage, model.uiLanguage);
 let instructionRequest = 0;
-let translationRequest = 0;
-let translationQueue = Promise.resolve();
 
 let displayedLesson = null;
 let translatingLesson = null;
@@ -855,9 +869,7 @@ function updateStageTranslation() {
     : t(
         canTranslate
           ? 'llm.englishOriginal'
-          : model.translationSource
-            ? 'editor.courseLanguageFallback'
-            : 'editor.courseLanguageNoSource',
+          : 'editor.configureTranslationHint',
       );
   action.hidden = !canTranslate;
   action.disabled = Boolean(translatingLesson);
@@ -948,42 +960,6 @@ async function translateStage() {
     translatingLesson = null;
     updateStageTranslation();
   }
-}
-
-async function syncCourseLanguage(refresh = false) {
-  const locale = courseLocale();
-  const request = ++translationRequest;
-  model.translationStatus =
-    locale === 'en'
-      ? null
-      : {
-          key: 'settings.translationsSyncing',
-        };
-  settingsDialog.refresh();
-  void loadStageInstructions();
-  if (locale === 'en') return;
-  const source = model.translationSource;
-  const pending = translationQueue.then(() => {
-    if (request !== translationRequest) return null;
-    return invoke('sync_course_language', { locale, source, refresh });
-  });
-  translationQueue = pending.catch(() => null);
-  try {
-    const result = await pending;
-    if (!result) return;
-    const { translated, fallback, failures } = result;
-    if (request !== translationRequest) return;
-    model.translationStatus = {
-      key: 'settings.translationsStatus',
-      params: { translated, fallback },
-      error: failures.join(' '),
-    };
-    await loadStageInstructions();
-  } catch (error) {
-    if (request !== translationRequest) return;
-    model.translationStatus = { key: '', error: String(error) };
-  }
-  settingsDialog.refresh();
 }
 
 function renderFiles() {
@@ -1096,9 +1072,16 @@ function applyStatus(status) {
     files: status.files,
   });
   if (status.ready) model.installed.add(model.profile);
-  byId('setup-path').textContent = status.root;
+  const pathEl = byId('setup-path');
+  pathEl.textContent = status.root;
+  pathEl.title = status.root;
   byId('setup').hidden = status.ready;
   byId('workbench').hidden = !status.ready;
+  if (status.ready) {
+    model.setupActive = false;
+    model.setupFailed = false;
+    byId('setup-progress-wrap').hidden = true;
+  }
   renderTopSwitchers();
   renderFiles();
   updateSetupCopy();
@@ -1151,8 +1134,11 @@ async function activateWorkspace(id, reload = false) {
     editor: null,
     saved: '',
     filter: '',
+    setupActive: false,
+    setupFailed: false,
     logPlaceholder: true,
   });
+  byId('setup-progress-wrap').hidden = true;
   byId('stage-filter').value = '';
   byId('file-form').hidden = true;
   byId('file-error').textContent = '';
@@ -1281,6 +1267,7 @@ function applyTranslations() {
   setResultStatus(model.resultKey, model.resultKind);
 
   updateSetupCopy();
+  setupProgressView.render();
   renderTopSwitchers();
   renderNavigation();
   updateStageCounter();
@@ -1312,7 +1299,6 @@ async function initialize() {
   const first =
     workspaceOptions().find(({ id }) => id === saved) ?? workspaceOptions()[0];
   await activateWorkspace(first.id);
-  void syncCourseLanguage();
 }
 
 async function save() {
@@ -1367,32 +1353,55 @@ async function prepare() {
     return;
   }
   model.busy = true;
-  setOutputOpen(true);
-  model.logPlaceholder = false;
-  byId('log').textContent = '';
-  setResultStatus('output.settingUp', 'running');
+  model.setupActive = true;
+  model.setupFailed = false;
+  byId('setup-progress-wrap').hidden = false;
+  setupProgressView.reset();
   updateControls();
+
+  const channel = new Channel();
+  channel.onmessage = (chunk) => setupProgressView.appendLog(chunk);
+
   let status;
   try {
     await invoke('prepare_workspace', {
       profile: model.profile,
-      log: commandLog(),
+      log: channel,
     });
+    setupProgressView.update({
+      step: 3,
+      percent: 92,
+      detailKey: 'setup.stepOpening',
+    });
+    await refreshCatalog();
     status = await invoke('workspace_status', { profile: model.profile });
-    setResultStatus('output.workspaceReady', 'passed');
   } catch (error) {
-    showError(error);
+    model.setupFailed = true;
+    setupProgressView.setError(error);
   } finally {
     model.busy = false;
     updateControls();
   }
-  if (status) {
-    applyStatus(status);
+  if (status?.ready) {
+    Object.assign(model, {
+      ready: status.ready,
+      completed: status.completed,
+      files: status.files,
+    });
+    model.installed.add(model.profile);
+    renderTopSwitchers();
+    renderFiles();
     await Promise.all([
       openInitialTrack(model.track),
       selectFile(status.files[0]),
     ]);
-    void syncCourseLanguage();
+    setupProgressView.update({
+      step: 4,
+      percent: 100,
+      detailKey: 'setup.stepDone',
+      finished: true,
+    });
+    applyStatus(status);
   }
 }
 
@@ -1592,8 +1601,67 @@ async function manageLocal(action) {
     const selected =
       options.find(({ id }) => id === model.profile) ?? options[0];
     if (selected) await activateWorkspace(selected.id, true);
-    void syncCourseLanguage();
   }
+}
+
+async function inspectCourse(id) {
+  if (model.busy || model.loadingFile) return;
+  model.busy = true;
+  updateControls();
+  try {
+    await invoke('inspect_upstream', { id });
+    await refreshCatalog();
+    renderTopSwitchers();
+  } finally {
+    model.busy = false;
+    updateControls();
+  }
+}
+
+async function relocateCourse(target) {
+  if (model.busy || model.loadingFile) return;
+  model.busy = true;
+  updateControls();
+  let affectsActive;
+  try {
+    await saveSource();
+    await invoke('manage_download', target);
+    await refreshCatalog();
+    renderTopSwitchers();
+    affectsActive =
+      target.profile === model.profile || target.course === model.course?.id;
+  } finally {
+    model.busy = false;
+    updateControls();
+  }
+  if (affectsActive) {
+    await activateWorkspace(model.profile, true);
+  }
+}
+
+async function downloadAndOpenCourse(id, { onLog, onPhase }) {
+  if (model.busy || model.loadingFile) return;
+  model.busy = true;
+  updateControls();
+  try {
+    await saveSource();
+    const channel = new Channel();
+    channel.onmessage = (chunk) => onLog?.(chunk);
+    await invoke('prepare_workspace', {
+      profile: id,
+      log: channel,
+    });
+    onPhase?.({
+      step: 3,
+      percent: 90,
+      detailKey: 'setup.stepOpening',
+    });
+    await refreshCatalog();
+  } finally {
+    model.busy = false;
+    updateControls();
+  }
+  await activateWorkspace(id, true);
 }
 
 const courseManager = createCourseManager({
@@ -1601,16 +1669,16 @@ const courseManager = createCourseManager({
   t,
   openLink: (url) => invoke('open_reference', { url }),
   search: (refresh) => invoke('search_upstream', { refresh }),
-  inspect: (id) => manageLocal(() => invoke('inspect_upstream', { id })),
-  select: async (id, download) => {
+  inspect: inspectCourse,
+  select: async (id) => {
     try {
-      await activateWorkspace(id);
-      if (download) await prepare();
+      await activateWorkspace(id, true);
     } catch (error) {
       showError(error);
     }
   },
-  relocate: (target) => manageLocal(() => invoke('manage_download', target)),
+  downloadAndOpen: downloadAndOpenCourse,
+  relocate: relocateCourse,
 });
 
 const settingsDialog = createSettingsDialog({
@@ -1621,40 +1689,14 @@ const settingsDialog = createSettingsDialog({
     model.uiLanguage = normalizeUiLanguage(lang);
     localStorage.setItem(STORAGE.uiLanguage, model.uiLanguage);
     applyTranslations();
-    if (previousLocale !== courseLocale()) void syncCourseLanguage();
+    if (previousLocale !== courseLocale()) void loadStageInstructions();
     else updateStageTranslation();
   },
   onCourseLanguageChange: (value) => {
     const previousLocale = courseLocale();
     model.courseLanguage = normalizeCourseLanguage(value);
     localStorage.setItem(STORAGE.courseLanguage, model.courseLanguage);
-    if (previousLocale !== courseLocale()) void syncCourseLanguage();
-  },
-  onTranslationSourceChange: (value) => {
-    const source = value.trim();
-    if (source) {
-      try {
-        const url = new URL(source);
-        if (
-          url.protocol !== 'https:' ||
-          url.username ||
-          url.password ||
-          url.search ||
-          url.hash
-        ) {
-          throw new Error('Invalid translation source');
-        }
-      } catch {
-        model.translationStatus = {
-          error: t('settings.translationSourceInvalid'),
-        };
-        settingsDialog.refresh();
-        return;
-      }
-    }
-    model.translationSource = source;
-    localStorage.setItem(STORAGE.translationSource, source);
-    void syncCourseLanguage(true);
+    if (previousLocale !== courseLocale()) void loadStageInstructions();
   },
   onThemeChange: (theme) => {
     applyTheme(theme);

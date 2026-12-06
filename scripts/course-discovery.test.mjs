@@ -3,11 +3,16 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { courseMatches, catalogLanguages } from '../src/course-discovery.js';
 import {
+  messageKeys,
   normalizeCourseLanguage,
   normalizeUiLanguage,
   resolveCourseLanguage,
   translate,
 } from '../src/i18n.js';
+import {
+  initialSetupProgress,
+  parseSetupProgress,
+} from '../src/setup-progress.js';
 
 const catalog = JSON.parse(
   readFileSync(new URL('../catalog/catalog.json', import.meta.url), 'utf8'),
@@ -51,6 +56,7 @@ test('ui translations resolve English and Simplified Chinese with interpolation'
   );
   assert.equal(translate('zh-CN', 'settings.tabGeneral'), '通用');
   assert.equal(translate('zh-CN', 'settings.tabDownload'), '下载');
+  assert.deepEqual(messageKeys('en'), messageKeys('zh-CN'));
 });
 
 test('course language follows the interface by default and keeps explicit overrides', () => {
@@ -65,4 +71,30 @@ test('course language follows the interface by default and keeps explicit overri
     resolveCourseLanguage(normalizeCourseLanguage('zh-CN'), 'en'),
     'zh-CN',
   );
+});
+
+test('setup progress parser advances steps cleanly from setup script output', () => {
+  let state = initialSetupProgress();
+  assert.equal(state.step, 0);
+  state = parseSetupProgress(
+    'Fetching build-your-own-sqlite at 0123456789ab over SSH…\n',
+    state,
+  );
+  assert.equal(state.step, 0);
+  assert.ok(state.percent >= 25);
+
+  state = parseSetupProgress(
+    'Fetching sqlite-tester at 89abcdef0123 over SSH…\n',
+    state,
+  );
+  assert.equal(state.step, 1);
+  assert.ok(state.percent >= 50);
+
+  state = parseSetupProgress('Installing Go 1.27.4 in the workspace…\n', state);
+  assert.equal(state.step, 2);
+  assert.ok(state.percent >= 70);
+
+  state = parseSetupProgress('sqlite-go workspace ready.\n', state);
+  assert.equal(state.step, 3);
+  assert.ok(state.percent >= 90);
 });

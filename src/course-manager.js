@@ -3,11 +3,22 @@ import {
   courseMatches,
   learningResources,
 } from './course-discovery.js';
+import { createSetupProgressView } from './setup-progress.js';
+
+const ICON_BACK = `
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="m15 18-6-6 6-6"/>
+  </svg>
+`;
 
 const template = `
   <dialog id="course-manager" class="modal-dialog course-manager" aria-labelledby="manager-title">
     <div class="modal-head">
       <div class="manager-title-wrap">
+        <button id="manager-back" class="ghost-btn btn-with-icon" type="button" hidden>
+          ${ICON_BACK}
+          <span id="manager-back-label"></span>
+        </button>
         <h2 id="manager-title"></h2>
         <span id="manager-sync-meta" class="manager-sync-meta"></span>
       </div>
@@ -17,37 +28,72 @@ const template = `
       </div>
     </div>
 
-    <div class="manager-controls">
-      <div class="manager-search-row">
-        <div class="manager-search-box">
-          <svg class="manager-search-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <circle cx="7" cy="7" r="4.8" stroke="currentColor" stroke-width="1.4"/>
-            <path d="m10.7 10.7 3.3 3.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-          </svg>
-          <input id="manager-query" type="search" autocomplete="off" spellcheck="false">
-          <button id="manager-clear-query" class="manager-clear-btn" type="button" hidden>×</button>
+    <div id="manager-browse-view" class="manager-browse-view">
+      <div class="manager-controls">
+        <div class="manager-search-row">
+          <div class="manager-search-box">
+            <svg class="manager-search-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <circle cx="7" cy="7" r="4.8" stroke="currentColor" stroke-width="1.4"/>
+              <path d="m10.7 10.7 3.3 3.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+            </svg>
+            <input id="manager-query" type="search" autocomplete="off" spellcheck="false">
+            <button id="manager-clear-query" class="manager-clear-btn" type="button" hidden>×</button>
+          </div>
+          <select id="manager-language" class="manager-lang-select"></select>
         </div>
-        <select id="manager-language" class="manager-lang-select"></select>
+
+        <div class="manager-toolbar-row">
+          <div id="manager-tabs" class="manager-tabs" role="tablist">
+            <button id="manager-tab-all" class="manager-tab" type="button" role="tab" data-scope="all" aria-selected="true"></button>
+            <button id="manager-tab-installed" class="manager-tab" type="button" role="tab" data-scope="installed" aria-selected="false"></button>
+            <button id="manager-tab-discover" class="manager-tab" type="button" role="tab" data-scope="discover" aria-selected="false"></button>
+            <button id="manager-tab-removed" class="manager-tab" type="button" role="tab" data-scope="removed" aria-selected="false"></button>
+          </div>
+          <button id="manager-resource" class="manager-resource-link" type="button" hidden></button>
+        </div>
       </div>
 
-      <div class="manager-toolbar-row">
-        <div id="manager-tabs" class="manager-tabs" role="tablist">
-          <button id="manager-tab-all" class="manager-tab" type="button" role="tab" data-scope="all" aria-selected="true"></button>
-          <button id="manager-tab-installed" class="manager-tab" type="button" role="tab" data-scope="installed" aria-selected="false"></button>
-          <button id="manager-tab-discover" class="manager-tab" type="button" role="tab" data-scope="discover" aria-selected="false"></button>
-          <button id="manager-tab-removed" class="manager-tab" type="button" role="tab" data-scope="removed" aria-selected="false"></button>
-        </div>
-        <button id="manager-resource" class="manager-resource-link" type="button" hidden></button>
+      <div id="manager-banner" class="manager-banner" role="status" hidden></div>
+
+      <div id="manager-courses" class="manager-courses"></div>
+
+      <div class="manager-foot">
+        <span id="manager-summary"></span>
+        <span id="manager-upstream" class="manager-upstream"></span>
       </div>
     </div>
 
-    <div id="manager-banner" class="manager-banner" role="status" hidden></div>
+    <div id="manager-configure-view" class="manager-stage-view" hidden>
+      <div class="manager-configure-body">
+        <div class="manager-configure-header">
+          <h3 id="manager-configure-course"></h3>
+          <p id="manager-configure-meta" class="manager-configure-meta"></p>
+        </div>
+        <div class="manager-configure-section">
+          <h4 id="manager-configure-lang-title"></h4>
+          <p id="manager-configure-lang-desc" class="setting-note"></p>
+          <div id="manager-configure-langs" class="configure-lang-grid" role="radiogroup"></div>
+          <p id="manager-configure-runtime" class="setting-note" hidden></p>
+        </div>
+      </div>
+      <div class="manager-stage-foot">
+        <button id="manager-configure-cancel" type="button"></button>
+        <button id="manager-configure-start" class="primary-sm" type="button"></button>
+      </div>
+    </div>
 
-    <div id="manager-courses" class="manager-courses"></div>
-
-    <div class="manager-foot">
-      <span id="manager-summary"></span>
-      <span id="manager-upstream" class="manager-upstream"></span>
+    <div id="manager-download-view" class="manager-stage-view" hidden>
+      <div class="manager-download-body">
+        <div class="manager-configure-header">
+          <h3 id="manager-download-heading"></h3>
+          <p id="manager-download-subtitle" class="manager-configure-meta"></p>
+        </div>
+        <div id="manager-download-progress"></div>
+      </div>
+      <div id="manager-download-foot" class="manager-stage-foot" hidden>
+        <button id="manager-download-back" type="button"></button>
+        <button id="manager-download-retry" class="primary-sm" type="button"></button>
+      </div>
     </div>
   </dialog>
 `;
@@ -56,6 +102,7 @@ export function createCourseManager({
   state,
   t,
   select,
+  downloadAndOpen,
   relocate,
   openLink,
   search,
@@ -66,6 +113,7 @@ export function createCourseManager({
   const dialog = document.getElementById('course-manager');
   const choices = new Map();
 
+  let view = 'browse'; // 'browse' | 'configure' | 'downloading'
   let scope = 'all';
   let languageFilter = '';
   let remoteCourses = [];
@@ -77,6 +125,16 @@ export function createCourseManager({
   let busy = false;
   let inspectingId = '';
   let pendingRemoval = null;
+
+  let configureCourseId = '';
+  let configureLangId = '';
+
+  let downloadTarget = null; // { profileId, courseTitle, langTitle }
+  let downloadFailed = false;
+
+  const progressView = createSetupProgressView(find('download-progress'), {
+    t,
+  });
 
   function setBanner(text, kind = 'info') {
     bannerText = text;
@@ -130,6 +188,154 @@ export function createCourseManager({
       inspectingId = '';
       render();
     }
+  }
+
+  function openConfigureView(courseId) {
+    const ctx = state();
+    const course = ctx.catalog.find(({ id }) => id === courseId);
+    if (!course || !course.languages.length) return;
+    configureCourseId = course.id;
+    const preferred = [
+      languageFilter,
+      ctx.language?.id,
+      localStorage.getItem(`language:${course.id}`),
+      'go',
+      'python',
+      'rust',
+    ].find((langId) => langId && course.languages.some((l) => l.id === langId));
+    configureLangId = preferred ?? course.languages[0].id;
+    view = 'configure';
+    render();
+  }
+
+  async function startDownloadFlow(profileId, courseTitle, langTitle) {
+    if (busy) return;
+    busy = true;
+    downloadFailed = false;
+    downloadTarget = { profileId, courseTitle, langTitle };
+    view = 'downloading';
+    progressView.reset();
+    render();
+
+    try {
+      await downloadAndOpen(profileId, {
+        onLog: (chunk) => progressView.appendLog(chunk),
+        onPhase: (patch) => progressView.update(patch),
+      });
+      progressView.update({
+        step: 4,
+        percent: 100,
+        detailKey: 'setup.stepDone',
+        finished: true,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 180));
+      busy = false;
+      view = 'browse';
+      downloadTarget = null;
+      dialog.close();
+    } catch (error) {
+      downloadFailed = true;
+      progressView.setError(String(error));
+      busy = false;
+      render();
+    }
+  }
+
+  function renderConfigureView() {
+    const ctx = state();
+    const course = ctx.catalog.find(({ id }) => id === configureCourseId);
+    if (!course) {
+      view = 'browse';
+      render();
+      return;
+    }
+
+    const totalStages = course.tracks.reduce(
+      (sum, track) => sum + track.stages.length,
+      0,
+    );
+    find('configure-course').textContent = course.title;
+    find('configure-meta').textContent = [
+      t('manager.languagesCount', { count: course.languages.length }),
+      t('manager.stagesCount', { count: totalStages }),
+    ].join(' · ');
+
+    find('configure-lang-title').textContent = t('manager.chooseLanguageTitle');
+    find('configure-lang-desc').textContent = t('manager.chooseLanguageDesc');
+
+    const grid = find('configure-langs');
+    grid.setAttribute('aria-label', t('manager.chooseLanguageTitle'));
+    grid.replaceChildren(
+      ...course.languages.map((lang) => {
+        const id = `${course.id}-${lang.id}`;
+        const installed = ctx.installed.has(id);
+        const selected = lang.id === configureLangId;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.role = 'radio';
+        btn.className = 'configure-lang-btn';
+        btn.setAttribute('aria-checked', String(selected));
+        btn.disabled = busy;
+
+        const dot = document.createElement('span');
+        dot.className = installed ? 'lang-dot is-installed' : 'lang-dot';
+        dot.setAttribute('aria-hidden', 'true');
+
+        const label = document.createElement('span');
+        label.className = 'configure-lang-name';
+        label.textContent = lang.title;
+
+        btn.append(dot, label);
+        btn.addEventListener('click', () => {
+          configureLangId = lang.id;
+          renderConfigureView();
+        });
+        return btn;
+      }),
+    );
+
+    const activeLang =
+      course.languages.find((l) => l.id === configureLangId) ??
+      course.languages[0];
+    configureLangId = activeLang.id;
+
+    const runtimeEl = find('configure-runtime');
+    if (activeLang.runtime.length) {
+      runtimeEl.hidden = false;
+      runtimeEl.textContent = t('manager.runtimePrefix', {
+        tools: activeLang.runtime.join(', '),
+      });
+    } else {
+      runtimeEl.hidden = true;
+    }
+
+    const profileId = `${course.id}-${activeLang.id}`;
+    const isInstalled = ctx.installed.has(profileId);
+    const isArchived = !isInstalled && ctx.archived.has(profileId);
+
+    find('configure-cancel').textContent = t('manager.cancel');
+    find('configure-cancel').disabled = busy;
+
+    const startBtn = find('configure-start');
+    startBtn.disabled = busy;
+    startBtn.textContent = isInstalled
+      ? t('manager.open')
+      : isArchived
+        ? t('manager.restore')
+        : t('manager.downloadAndOpen');
+  }
+
+  function renderDownloadView() {
+    if (!downloadTarget) return;
+    find('download-heading').textContent =
+      `${downloadTarget.courseTitle} · ${downloadTarget.langTitle}`;
+    find('download-subtitle').textContent = t('manager.downloadingSubtitle');
+    progressView.render();
+
+    const foot = find('download-foot');
+    foot.hidden = !downloadFailed;
+    find('download-back').textContent = t('manager.backToList');
+    find('download-retry').textContent = t('setup.retry');
   }
 
   function renderCatalogCard(course, matches, variants, ctx) {
@@ -244,10 +450,18 @@ export function createCourseManager({
         : t('manager.download');
     primaryBtn.disabled = busy;
     primaryBtn.addEventListener('click', () => {
+      if (!isInstalled && !isArchived) {
+        void startDownloadFlow(
+          selectedId,
+          course.shortName,
+          selectedLang.title,
+        );
+        return;
+      }
       void operate(async () => {
         if (isArchived) await relocate({ profile: selectedId, restore: true });
+        await select(selectedId);
         dialog.close();
-        await select(selectedId, !isInstalled && !isArchived);
       });
     });
 
@@ -394,9 +608,9 @@ export function createCourseManager({
           async () => {
             await inspect(course.id);
             const updated = state().catalog.find(({ id }) => id === course.id);
+            if (!updated) return;
             if (
               languageFilter &&
-              updated &&
               !updated.languages.some(({ id }) => id === languageFilter)
             ) {
               const langLabel =
@@ -405,7 +619,9 @@ export function createCourseManager({
                 t('manager.incompatibleLang', { lang: langLabel }),
                 'warn',
               );
+              return;
             }
+            openConfigureView(course.id);
           },
           t('manager.checkingCourse'),
           course.id,
@@ -431,15 +647,42 @@ export function createCourseManager({
   }
 
   function render() {
+    const isBrowse = view === 'browse';
+    const isConfigure = view === 'configure';
+    const isDownloading = view === 'downloading';
+
+    find('browse-view').hidden = !isBrowse;
+    find('configure-view').hidden = !isConfigure;
+    find('download-view').hidden = !isDownloading;
+
+    const backBtn = find('back');
+    backBtn.hidden = isBrowse || (isDownloading && !downloadFailed);
+    backBtn.disabled = busy;
+    find('back-label').textContent = t('manager.backToList');
+
+    find('title').textContent = isDownloading
+      ? t('manager.downloadingTitle')
+      : t('manager.title');
+    find('close').setAttribute('aria-label', t('manager.close'));
+    find('close').disabled = busy;
+    find('refresh').hidden = !isBrowse;
+    find('sync-meta').hidden = !isBrowse;
+
+    if (isConfigure) {
+      renderConfigureView();
+      return;
+    }
+    if (isDownloading) {
+      renderDownloadView();
+      return;
+    }
+
     const ctx = state();
     const { catalog, installed, archived } = ctx;
     const query = find('query').value;
     const list = find('courses');
     const prevScrollTop = list.scrollTop;
 
-    find('title').textContent = t('manager.title');
-    find('close').setAttribute('aria-label', t('manager.close'));
-    find('close').disabled = busy;
     find('query').placeholder = t('manager.searchPlaceholder');
     find('query').setAttribute('aria-label', t('manager.searchPlaceholder'));
     find('query').disabled = busy;
@@ -611,9 +854,49 @@ export function createCourseManager({
     setBanner(bannerText, bannerKind);
   }
 
+  function returnToBrowse() {
+    if (busy) return;
+    view = 'browse';
+    downloadFailed = false;
+    downloadTarget = null;
+    render();
+  }
+
   find('close').addEventListener('click', () => {
     if (!busy) dialog.close();
   });
+  find('back').addEventListener('click', returnToBrowse);
+  find('configure-cancel').addEventListener('click', returnToBrowse);
+  find('download-back').addEventListener('click', returnToBrowse);
+
+  find('configure-start').addEventListener('click', () => {
+    const ctx = state();
+    const course = ctx.catalog.find(({ id }) => id === configureCourseId);
+    const lang = course?.languages.find(({ id }) => id === configureLangId);
+    if (!course || !lang) return;
+    const profileId = `${course.id}-${lang.id}`;
+    const isInstalled = ctx.installed.has(profileId);
+    const isArchived = !isInstalled && ctx.archived.has(profileId);
+    if (!isInstalled && !isArchived) {
+      void startDownloadFlow(profileId, course.shortName, lang.title);
+      return;
+    }
+    void operate(async () => {
+      if (isArchived) await relocate({ profile: profileId, restore: true });
+      await select(profileId);
+      dialog.close();
+    });
+  });
+
+  find('download-retry').addEventListener('click', () => {
+    if (!downloadTarget || busy) return;
+    void startDownloadFlow(
+      downloadTarget.profileId,
+      downloadTarget.courseTitle,
+      downloadTarget.langTitle,
+    );
+  });
+
   dialog.addEventListener('cancel', (event) => {
     if (busy) event.preventDefault();
   });
@@ -658,6 +941,9 @@ export function createCourseManager({
   return {
     open() {
       if (dialog.open) return;
+      view = 'browse';
+      downloadFailed = false;
+      downloadTarget = null;
       cancelRemoval();
       clearBanner();
       render();

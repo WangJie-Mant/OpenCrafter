@@ -1,15 +1,11 @@
-use crate::{llm::Llm, write_file, Course, Profile, Stage, Workspace};
+use crate::{llm::Llm, write_file, Profile, Stage, Workspace};
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
-    time::Duration,
 };
-use tauri::{Manager, Url};
-
-const MAX_PACK_BYTES: usize = 4_000_000;
+use tauri::Manager;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Locale {
@@ -38,110 +34,6 @@ impl Locale {
 struct Translation {
     title: Option<String>,
     markdown: String,
-}
-
-#[derive(Deserialize)]
-struct Pack {
-    course: String,
-    revision: String,
-    locale: String,
-    stages: BTreeMap<String, Translation>,
-}
-
-fn pack_path(root: &Path, course: &Course, locale: Locale) -> PathBuf {
-    root.join(".autocrafter")
-        .join("translations")
-        .join(locale.tag())
-        .join(&course.id)
-        .join(format!("{}.json", course.revision))
-}
-
-fn decode_pack(bytes: &[u8], course: &Course, locale: Locale) -> Result<Pack, String> {
-    if bytes.len() > MAX_PACK_BYTES {
-        return Err("Course translation package exceeds the size limit.".into());
-    }
-    let pack: Pack = serde_json::from_slice(bytes)
-        .map_err(|err| format!("Invalid course translation package: {err}"))?;
-    if pack.locale == locale.tag()
-        && pack.course == course.id
-        && pack.revision == course.revision
-        && !pack.stages.is_empty()
-        && pack.stages.iter().all(|(slug, translation)| {
-            !translation.markdown.trim().is_empty()
-                && stages(course).any(|stage| stage.slug == *slug)
-        })
-    {
-        Ok(pack)
-    } else {
-        Err("The translation package does not match this course, version, or language.".into())
-    }
-}
-
-fn stages(course: &Course) -> impl Iterator<Item = &Stage> {
-    course.tracks.iter().flat_map(|track| &track.stages)
-}
-
-fn cached_pack(root: &Path, course: &Course, locale: Locale) -> Option<Pack> {
-    let bytes = fs::read(pack_path(root, course, locale)).ok()?;
-    decode_pack(&bytes, course, locale).ok()
-}
-
-fn parse_source(value: &str) -> Result<Option<Url>, String> {
-    let value = value.trim();
-    if value.is_empty() {
-        return Ok(None);
-    }
-    let url = Url::parse(value).map_err(|_| "Enter a valid HTTPS translation source URL.")?;
-    if url.scheme() != "https"
-        || url.host().is_none()
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.query().is_some()
-        || url.fragment().is_some()
-    {
-        return Err("Use a public HTTPS directory URL for course translations.".into());
-    }
-    Ok(Some(url))
-}
-
-fn pack_url(source: &Url, course: &Course, locale: Locale) -> Url {
-    let mut url = source.clone();
-    url.path_segments_mut()
-        .expect("HTTPS URL has a path")
-        .pop_if_empty()
-        .extend([
-            locale.tag(),
-            &course.id,
-            &format!("{}.json", course.revision),
-        ]);
-    url
-}
-
-fn download(url: &Url) -> Result<Option<Vec<u8>>, String> {
-    crate::download::get(url.as_str(), Duration::from_secs(12), MAX_PACK_BYTES as u64)
-}
-
-fn sync_pack(
-    root: &Path,
-    course: &Course,
-    locale: Locale,
-    source: Option<&Url>,
-    force: bool,
-    download: impl FnOnce(&Url) -> Result<Option<Vec<u8>>, String>,
-) -> Result<Option<Pack>, String> {
-    let cached = cached_pack(root, course, locale);
-    let Some(source) = source.filter(|_| cached.is_none() || force) else {
-        return Ok(cached);
-    };
-    let Some(bytes) = download(&pack_url(source, course, locale))? else {
-        return Ok(cached);
-    };
-    let pack = decode_pack(&bytes, course, locale)?;
-    let path = pack_path(root, course, locale);
-    fs::create_dir_all(path.parent().ok_or("Missing translation directory.")?)
-        .map_err(|err| err.to_string())?;
-    write_file(&path, &bytes)?;
-    Ok(Some(pack))
 }
 
 fn upstream_document(root: &Path, profile: &Profile, stage: &Stage) -> PathBuf {
@@ -193,10 +85,6 @@ pub(crate) fn read(
         fs::read_to_string(upstream_translation(root, profile, stage, locale))
     {
         (Some(markdown), None, locale)
-    } else if let Some(translation) = cached_pack(root, &profile.course, locale)
-        .and_then(|mut pack| pack.stages.remove(&stage.slug))
-    {
-        (Some(translation.markdown), translation.title, locale)
     } else if let Some(translation) = cached_machine_translation(root, profile, stage, locale) {
         return Ok(translation.stage_text(stage, locale, None));
     } else {
@@ -352,78 +240,10 @@ pub(crate) async fn translate_stage(
     .map_err(|error| error.to_string())?
 }
 
-#[derive(Default, Serialize)]
-pub(crate) struct SyncResult {
-    translated: usize,
-    fallback: usize,
-    failures: Vec<String>,
-}
-
-#[tauri::command]
-pub(crate) async fn sync_course_language(
-    app: tauri::AppHandle,
-    locale: String,
-    source: String,
-    refresh: bool,
-) -> Result<SyncResult, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let locale = Locale::parse(&locale)?;
-        let source = parse_source(&source)?;
-        let mut result = SyncResult::default();
-        if locale == Locale::English {
-            return Ok(result);
-        }
-        let workspace = app.state::<Workspace>();
-        let root = workspace.root()?;
-        for course in workspace.courses(&root)? {
-            let installed: Vec<_> = course
-                .languages
-                .iter()
-                .map(|language| Profile::new(&course, language))
-                .filter(|profile| profile.downloaded(&root))
-                .collect();
-            let Some(profile) = installed.first() else {
-                continue;
-            };
-            if stages(&course)
-                .all(|stage| upstream_translation(&root, profile, stage, locale).is_file())
-            {
-                result.translated += stages(&course).count();
-                continue;
-            }
-            let pack = match sync_pack(&root, &course, locale, source.as_ref(), refresh, download) {
-                Ok(pack) => pack,
-                Err(err) => {
-                    result
-                        .failures
-                        .push(format!("{}: {err}", course.short_name));
-                    cached_pack(&root, &course, locale)
-                }
-            };
-            for stage in stages(&course) {
-                if pack
-                    .as_ref()
-                    .is_some_and(|pack| pack.stages.contains_key(&stage.slug))
-                    || upstream_translation(&root, profile, stage, locale).is_file()
-                    || installed.iter().any(|profile| {
-                        cached_machine_translation(&root, profile, stage, locale).is_some()
-                    })
-                {
-                    result.translated += 1;
-                } else {
-                    result.fallback += 1;
-                }
-            }
-        }
-        Ok(result)
-    })
-    .await
-    .map_err(|err| err.to_string())?
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Course;
 
     #[test]
     fn translates_prose_without_sending_or_changing_markdown_code() {
@@ -449,7 +269,7 @@ mod tests {
     }
 
     #[test]
-    fn downloads_only_the_matching_translation_and_keeps_english_fallback() {
+    fn reads_cached_machine_translation_and_keeps_english_fallback() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
         let catalog = serde_json::from_str::<Vec<Course>>(crate::CATALOG).unwrap();
@@ -464,36 +284,21 @@ mod tests {
         let original = upstream_document(root, &profile, stage);
         fs::create_dir_all(original.parent().unwrap()).unwrap();
         fs::write(original, "English instructions").unwrap();
-        let source = parse_source("https://example.com/packs").unwrap().unwrap();
+
         assert_eq!(read(root, &profile, stage, "zh-CN").unwrap().language, "en");
 
-        let bytes = serde_json::to_vec(&serde_json::json!({
-            "locale": "zh-CN", "course": course.id, "revision": course.revision,
-            "stages": { (&stage.slug): { "title": "监听端口", "markdown": "中文教程" } }
-        }))
-        .unwrap();
-        let locale = Locale::Chinese;
-        sync_pack(root, course, locale, Some(&source), false, |url| {
-            assert_eq!(
-                url.path(),
-                format!("/packs/zh-CN/{}/{}.json", course.id, course.revision)
-            );
-            Ok(Some(bytes.clone()))
+        let cache = machine_translation_path(root, &profile, stage, Locale::Chinese);
+        fs::create_dir_all(cache.parent().unwrap()).unwrap();
+        let bytes = serde_json::to_vec(&Translation {
+            title: Some("监听端口".into()),
+            markdown: "中文教程".into(),
         })
         .unwrap();
-        sync_pack(root, course, locale, Some(&source), false, |_| {
-            panic!("already cached")
-        })
-        .unwrap();
-        let wrong_version = String::from_utf8(bytes)
-            .unwrap()
-            .replace(&course.revision, "different");
-        assert!(sync_pack(root, course, locale, Some(&source), true, |_| {
-            Ok(Some(wrong_version.into_bytes()))
-        })
-        .is_err());
+        fs::write(cache, bytes).unwrap();
+
         let translated = read(root, &profile, stage, "zh-CN").unwrap();
         assert_eq!(translated.language, "zh-CN");
+        assert!(translated.machine_translated);
         assert_eq!(translated.markdown.trim(), "中文教程");
         assert_eq!(translated.title, "监听端口");
         assert_eq!(

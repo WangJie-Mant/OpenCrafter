@@ -1,192 +1,646 @@
 import { invoke } from '@tauri-apps/api/core';
 
-const endpoints = {
-  openAiChat: 'https://api.openai.com/v1',
-  googleTranslate: 'https://translation.googleapis.com/language/translate/v2',
-  youdaoTranslate: 'https://openapi.youdao.com/v2/api',
-};
+const DEFAULT_OPENAI_ENDPOINT = 'https://api.openai.com/v1';
+
+const ICON_PLUS = `
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M12 5v14M5 12h14"/>
+  </svg>
+`;
+
+const ICON_BACK = `
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="m15 18-6-6 6-6"/>
+  </svg>
+`;
+
+const ICON_REFRESH = `
+  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+    <path d="M21 3v6h-6"/>
+  </svg>
+`;
+
+const ICON_SPARKLES = `
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/>
+    <path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/>
+  </svg>
+`;
+
+export const ICON_EYE = `
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/>
+    <circle cx="12" cy="12" r="3"/>
+  </svg>
+`;
+
+export const ICON_EYE_OFF = `
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/>
+    <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/>
+    <path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/>
+    <line x1="2" y1="2" x2="22" y2="22"/>
+  </svg>
+`;
+
+const ICON_CHEVRON = `
+  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="m6 9 6 6 6-6"/>
+  </svg>
+`;
+
+const ICON_EDIT = `
+  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>
+  </svg>
+`;
+
+const ICON_SEARCH = `
+  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <circle cx="11" cy="11" r="7"/>
+    <path d="m20 20-3.5-3.5"/>
+  </svg>
+`;
+
+export function createModelCombobox(container, { t, onChange }) {
+  container.innerHTML = `
+    <div class="model-combobox">
+      <div class="model-combobox-input-wrap">
+        <input class="model-combobox-input" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" autocomplete="off" spellcheck="false">
+        <button class="model-combobox-toggle" type="button" tabindex="-1" aria-label="Toggle models">${ICON_CHEVRON}</button>
+      </div>
+      <div class="model-combobox-menu" role="listbox" hidden></div>
+    </div>
+  `;
+
+  const root = container.querySelector('.model-combobox');
+  const input = container.querySelector('.model-combobox-input');
+  const toggle = container.querySelector('.model-combobox-toggle');
+  const menu = container.querySelector('.model-combobox-menu');
+
+  let models = [];
+  let value = '';
+  let filtering = false;
+  let open = false;
+  let activeIndex = -1;
+  let disabled = false;
+
+  function filteredItems() {
+    const query = filtering ? input.value.trim().toLowerCase() : '';
+    const matches = query
+      ? models.filter((model) => model.toLowerCase().includes(query))
+      : models;
+    const raw = input.value.trim();
+    const hasExact = models.some((m) => m === raw);
+    return { matches, custom: raw && !hasExact ? raw : '' };
+  }
+
+  function setOpen(next) {
+    if (disabled && next) return;
+    open = next;
+    menu.hidden = !open;
+    input.setAttribute('aria-expanded', String(open));
+    if (open) {
+      activeIndex = -1;
+      const scrollHost = root.closest('.settings-panels');
+      const hostRect = scrollHost
+        ? scrollHost.getBoundingClientRect()
+        : { top: 0, bottom: window.innerHeight };
+      const inputRect = root.getBoundingClientRect();
+      const spaceBelow = hostRect.bottom - inputRect.bottom;
+      const spaceAbove = inputRect.top - hostRect.top;
+      menu.classList.toggle(
+        'is-upward',
+        spaceBelow < 215 && spaceAbove > spaceBelow,
+      );
+      renderMenu();
+    }
+  }
+
+  function selectValue(next) {
+    value = next;
+    input.value = next;
+    filtering = false;
+    setOpen(false);
+    onChange(next);
+  }
+
+  function renderMenu() {
+    const { matches, custom } = filteredItems();
+    const nodes = [];
+
+    for (const model of matches) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.role = 'option';
+      btn.className = 'model-combobox-option';
+      const selected = model === value;
+      btn.setAttribute('aria-selected', String(selected));
+      btn.dataset.value = model;
+
+      const label = document.createElement('span');
+      label.className = 'model-combobox-name';
+      label.textContent = model;
+
+      const check = document.createElement('span');
+      check.className = 'model-combobox-check';
+      check.setAttribute('aria-hidden', 'true');
+      check.textContent = selected ? '✓' : '';
+
+      btn.append(label, check);
+      btn.addEventListener('pointerdown', (event) => {
+        event.preventDefault();
+        selectValue(model);
+      });
+      nodes.push(btn);
+    }
+
+    if (custom) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.role = 'option';
+      btn.className = 'model-combobox-option is-custom';
+      btn.setAttribute('aria-selected', 'false');
+      btn.dataset.value = custom;
+      btn.textContent = t('llm.useCustomModel', { model: custom });
+      btn.addEventListener('pointerdown', (event) => {
+        event.preventDefault();
+        selectValue(custom);
+      });
+      nodes.push(btn);
+    }
+
+    if (!nodes.length) {
+      const empty = document.createElement('p');
+      empty.className = 'model-combobox-empty';
+      empty.textContent = models.length
+        ? t('llm.noModelsMatch')
+        : t('llm.noModelsFetched');
+      menu.replaceChildren(empty);
+      return;
+    }
+
+    menu.replaceChildren(...nodes);
+    highlightActive();
+  }
+
+  function highlightActive() {
+    const options = [...menu.querySelectorAll('.model-combobox-option')];
+    options.forEach((option, index) => {
+      option.classList.toggle('is-active', index === activeIndex);
+    });
+    if (activeIndex >= 0 && options[activeIndex]) {
+      options[activeIndex].scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  input.addEventListener('focus', () => {
+    if (models.length) {
+      filtering = false;
+      setOpen(true);
+    }
+  });
+
+  input.addEventListener('input', () => {
+    value = input.value;
+    filtering = true;
+    setOpen(true);
+    onChange(value);
+  });
+
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && open) {
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+      return;
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      if (!open) {
+        filtering = false;
+        setOpen(true);
+      }
+      const options = [...menu.querySelectorAll('.model-combobox-option')];
+      if (!options.length) return;
+      event.preventDefault();
+      const delta = event.key === 'ArrowDown' ? 1 : -1;
+      activeIndex =
+        activeIndex < 0
+          ? delta > 0
+            ? 0
+            : options.length - 1
+          : (activeIndex + delta + options.length) % options.length;
+      highlightActive();
+      return;
+    }
+    if (event.key === 'Enter' && open && activeIndex >= 0) {
+      const options = [...menu.querySelectorAll('.model-combobox-option')];
+      if (options[activeIndex]) {
+        event.preventDefault();
+        selectValue(options[activeIndex].dataset.value);
+      }
+    }
+  });
+
+  toggle.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+    if (disabled) return;
+    filtering = false;
+    setOpen(!open);
+    if (open) input.focus();
+  });
+
+  document.addEventListener('pointerdown', (event) => {
+    if (open && !root.contains(event.target)) {
+      setOpen(false);
+    }
+  });
+
+  return {
+    setState({
+      models: nextModels,
+      value: nextValue,
+      disabled: isDisabled,
+      placeholder,
+    }) {
+      models = [...(nextModels ?? [])];
+      if (typeof nextValue === 'string' && nextValue !== value) {
+        value = nextValue;
+        input.value = nextValue;
+      }
+      disabled = Boolean(isDisabled);
+      input.disabled = disabled;
+      toggle.disabled = disabled;
+      if (placeholder !== undefined) input.placeholder = placeholder;
+      if (disabled) setOpen(false);
+      else if (open) renderMenu();
+    },
+    getValue: () => input.value.trim(),
+    close: () => setOpen(false),
+  };
+}
 
 const template = `
-  <div class="setting-group setting-group-stack">
-    <div class="settings-llm-heading">
-      <div class="setting-info"><h3 data-llm-text="providerTitle"></h3></div>
-      <button id="llm-add" type="button" data-llm-text="addProvider"></button>
+  <div id="llm-list-view" class="llm-view">
+    <section class="settings-section">
+      <header class="settings-section-head">
+        <h3 id="llm-section-title"></h3>
+        <button id="llm-add" class="primary-sm btn-with-icon" type="button">
+          ${ICON_PLUS}
+          <span id="llm-add-label"></span>
+        </button>
+      </header>
+      <div id="llm-empty" class="llm-empty" hidden>
+        <div class="llm-empty-icon">${ICON_SPARKLES}</div>
+        <h4 id="llm-empty-title"></h4>
+        <p id="llm-empty-desc"></p>
+        <button id="llm-empty-add" class="primary-sm btn-with-icon" type="button">
+          ${ICON_PLUS}
+          <span id="llm-empty-add-label"></span>
+        </button>
+      </div>
+      <div id="llm-providers" class="settings-group-list" hidden></div>
+    </section>
+    <p id="llm-list-status" class="setting-note" role="status" hidden></p>
+    <p id="llm-list-error" class="setting-error" role="alert" hidden></p>
+  </div>
+
+  <div id="llm-editor-view" class="llm-view" hidden>
+    <div class="llm-editor-head">
+      <div class="llm-editor-head-left">
+        <button id="llm-back" class="ghost-btn btn-with-icon" type="button">
+          ${ICON_BACK}
+          <span id="llm-back-label"></span>
+        </button>
+        <h3 id="llm-editor-title"></h3>
+      </div>
+      <div id="llm-delete-wrap" class="llm-delete-wrap" hidden>
+        <button id="llm-remove" class="ghost-btn danger-ghost" type="button"></button>
+        <button id="llm-remove-cancel" class="ghost-btn" type="button" hidden></button>
+      </div>
     </div>
-    <div id="llm-providers" class="llm-providers"></div>
-    <form id="llm-provider-form" class="llm-form" hidden>
-      <label for="llm-name" data-llm-text="name"></label>
-      <input id="llm-name" maxlength="120" required>
-      <label for="llm-protocol" data-llm-text="protocol"></label>
-      <select id="llm-protocol">
-        <option value="openAiChat">OpenAI Chat Completions</option>
-        <option value="googleTranslate" data-llm-text="googleType"></option>
-        <option value="youdaoTranslate" data-llm-text="youdaoType"></option>
-      </select>
-      <label for="llm-endpoint" data-llm-text="endpoint"></label>
-      <input id="llm-endpoint" type="url" required>
-      <label id="llm-app-id-label" for="llm-app-id" data-llm-text="appId" hidden></label>
-      <input id="llm-app-id" maxlength="128" autocomplete="off" spellcheck="false" hidden>
-      <label id="llm-secret-label" for="llm-secret"></label>
-      <input id="llm-secret" type="password" autocomplete="off" spellcheck="false">
-      <label id="llm-clear-wrapper" class="llm-clear-key">
-        <input id="llm-clear-secret" type="checkbox">
-        <span data-llm-text="clearSecret"></span>
-      </label>
-      <div class="workspace-actions llm-form-wide">
-        <button id="llm-fetch-models" type="button" data-llm-text="fetchModels"></button>
-        <button id="llm-save" type="submit" data-llm-text="saveProvider"></button>
-        <button id="llm-cancel" type="button" data-llm-text="cancel"></button>
-        <button id="llm-remove" type="button"></button>
+
+    <form id="llm-provider-form" class="llm-editor-form">
+      <div class="llm-fields-card">
+        <div class="llm-field">
+          <label for="llm-name" id="llm-name-label"></label>
+          <input id="llm-name" class="field-input" maxlength="120" required>
+        </div>
+
+        <div class="llm-field">
+          <label for="llm-endpoint" id="llm-endpoint-label"></label>
+          <input id="llm-endpoint" class="field-input is-mono" type="url" required>
+        </div>
+
+        <div class="llm-field">
+          <div class="llm-field-head">
+            <label for="llm-secret" id="llm-secret-label"></label>
+            <span id="llm-secret-saved" class="llm-saved-hint" hidden></span>
+          </div>
+          <div class="llm-secret-wrap">
+            <input id="llm-secret" class="field-input is-mono" type="password" autocomplete="off" spellcheck="false">
+            <button id="llm-toggle-secret" class="llm-secret-eye" type="button" aria-pressed="false"></button>
+          </div>
+          <label id="llm-clear-wrapper" class="llm-clear-key" hidden>
+            <input id="llm-clear-secret" type="checkbox">
+            <span id="llm-clear-secret-label"></span>
+          </label>
+        </div>
+      </div>
+
+      <section id="llm-models-section" class="llm-models-section">
+        <div class="llm-models-head">
+          <div class="llm-models-title-wrap">
+            <h4 id="llm-models-title"></h4>
+            <span id="llm-models-count" class="llm-models-count"></span>
+          </div>
+          <button id="llm-fetch-models" class="btn-with-icon" type="button">
+            ${ICON_REFRESH}
+            <span id="llm-fetch-label"></span>
+          </button>
+        </div>
+
+        <div id="llm-models-search-wrap" class="llm-models-search" hidden>
+          <span class="llm-models-search-icon">${ICON_SEARCH}</span>
+          <input id="llm-models-filter" class="field-input" type="search" autocomplete="off" spellcheck="false">
+        </div>
+
+        <div id="llm-models-list" class="llm-models-list"></div>
+      </section>
+
+      <div class="llm-editor-foot">
+        <div class="llm-editor-feedback">
+          <p id="llm-editor-status" class="setting-note" role="status" hidden></p>
+          <p id="llm-editor-error" class="setting-error" role="alert" hidden></p>
+        </div>
+        <div class="llm-editor-actions">
+          <button id="llm-cancel" type="button"></button>
+          <button id="llm-save" class="primary-sm" type="submit"></button>
+        </div>
       </div>
     </form>
   </div>
-  <form id="llm-usage-form" class="setting-group setting-group-stack">
-    <div class="setting-info">
-      <h3 id="llm-usage-title" data-llm-text="translationTitle"></h3>
-      <p data-llm-text="translationDesc"></p>
-    </div>
-    <div class="llm-form">
-      <label for="llm-usage-provider" data-llm-text="providerTitle"></label>
-      <select id="llm-usage-provider"></select>
-      <label id="llm-usage-model-label" for="llm-usage-model" data-llm-text="model"></label>
-      <input id="llm-usage-model" list="llm-models" autocomplete="off" spellcheck="false">
-      <datalist id="llm-models"></datalist>
-      <div class="workspace-actions llm-form-wide">
-        <button type="submit" data-llm-text="saveUsage"></button>
-      </div>
-    </div>
-  </form>
-  <p id="llm-status" class="setting-note" role="status" hidden></p>
-  <p id="llm-error" class="setting-error" role="alert" hidden></p>
 `;
 
 export function createLlmSettings(container, { t, onConfig }) {
   container.innerHTML = template;
   const node = (id) => container.querySelector(`#llm-${id}`);
   const form = node('provider-form');
-  const usage = node('usage-form');
+
   let config = { providers: [], documentTranslation: null };
+  let editing = false;
   let draftId = null;
   let discoveredModels = [];
+  let modelFilter = '';
+  let pickedTranslationModel = '';
+  let secretVisible = false;
   let busy = false;
   let confirmRemove = false;
-  let message = null;
-  let error = '';
+  let listMessage = null;
+  let listError = '';
+  let editorMessage = null;
+  let editorError = '';
+
+  const llmProviders = () =>
+    config.providers.filter((provider) => provider.protocol === 'openAiChat');
+
+  function renderProviderList() {
+    const providers = llmProviders();
+    const hasProviders = providers.length > 0;
+    node('add').hidden = !hasProviders;
+    node('empty').hidden = hasProviders;
+    node('providers').hidden = !hasProviders;
+
+    const listEl = node('providers');
+    listEl.replaceChildren(
+      ...providers.map((provider) => {
+        const row = document.createElement('div');
+        row.className = 'settings-row llm-provider-row';
+        row.tabIndex = 0;
+        row.setAttribute('role', 'button');
+
+        const info = document.createElement('div');
+        info.className = 'llm-provider-info';
+
+        const name = document.createElement('strong');
+        name.className = 'llm-provider-name';
+        name.textContent = provider.name;
+
+        const endpoint = document.createElement('code');
+        endpoint.className = 'llm-provider-endpoint';
+        endpoint.textContent = provider.endpoint;
+
+        info.append(name, endpoint);
+
+        const editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = 'ghost-btn btn-with-icon llm-edit-btn';
+        editBtn.innerHTML = `${ICON_EDIT}<span></span>`;
+        editBtn.querySelector('span').textContent = t('llm.edit');
+        editBtn.disabled = busy;
+        editBtn.addEventListener('click', (event) => {
+          event.stopPropagation();
+          openEditor(provider);
+        });
+
+        row.addEventListener('click', () => {
+          if (!busy) openEditor(provider);
+        });
+        row.addEventListener('keydown', (event) => {
+          if ((event.key === 'Enter' || event.key === ' ') && !busy) {
+            event.preventDefault();
+            openEditor(provider);
+          }
+        });
+
+        row.append(info, editBtn);
+        return row;
+      }),
+    );
+  }
+
+  function renderModelsSection() {
+    node('models-title').textContent = t('llm.modelsSection');
+    node('models-count').textContent = discoveredModels.length
+      ? t('llm.modelsCount', { count: discoveredModels.length })
+      : '';
+    node('fetch-label').textContent = busy
+      ? t('llm.fetching')
+      : t('llm.fetchModels');
+
+    const searchWrap = node('models-search-wrap');
+    searchWrap.hidden = discoveredModels.length <= 6;
+    node('models-filter').placeholder = t('llm.filterModels');
+    node('models-filter').setAttribute('aria-label', t('llm.filterModels'));
+
+    const listEl = node('models-list');
+    if (!discoveredModels.length) {
+      const empty = document.createElement('p');
+      empty.className = 'llm-models-empty';
+      empty.textContent = t('llm.noModelsFetched');
+      listEl.replaceChildren(empty);
+      return;
+    }
+
+    const query = modelFilter.trim().toLowerCase();
+    const visible = query
+      ? discoveredModels.filter((m) => m.toLowerCase().includes(query))
+      : discoveredModels;
+
+    if (!visible.length) {
+      const empty = document.createElement('p');
+      empty.className = 'llm-models-empty';
+      empty.textContent = t('llm.noModelsMatch');
+      listEl.replaceChildren(empty);
+      return;
+    }
+
+    listEl.replaceChildren(
+      ...visible.map((modelId) => {
+        const isPicked = pickedTranslationModel === modelId;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'llm-model-item';
+        btn.setAttribute('aria-pressed', String(isPicked));
+        btn.disabled = busy;
+
+        const name = document.createElement('span');
+        name.className = 'llm-model-id';
+        name.textContent = modelId;
+
+        const action = document.createElement('span');
+        action.className = isPicked
+          ? 'llm-model-state is-selected'
+          : 'llm-model-state';
+        action.textContent = isPicked
+          ? `✓ ${t('llm.selectedForTranslation')}`
+          : t('llm.setAsTranslationModel');
+
+        btn.append(name, action);
+        btn.addEventListener('click', () => {
+          pickedTranslationModel = isPicked ? '' : modelId;
+          renderModelsSection();
+        });
+        return btn;
+      }),
+    );
+  }
 
   function refresh() {
-    for (const element of container.querySelectorAll('[data-llm-text]')) {
-      element.textContent = t(`llm.${element.dataset.llmText}`);
-    }
-    node('usage-provider').options[0].text = t('llm.disabled');
-    node('usage-model').placeholder = t('llm.modelPlaceholder');
+    node('list-view').hidden = editing;
+    node('editor-view').hidden = !editing;
+
+    node('section-title').textContent = t('llm.sectionProviders');
+    node('add-label').textContent = t('llm.addProvider');
+    node('empty-title').textContent = t('llm.emptyTitle');
+    node('empty-desc').textContent = t('llm.emptyDesc');
+    node('empty-add-label').textContent = t('llm.addProvider');
+
+    node('list-status').textContent = listMessage
+      ? t(listMessage.key, listMessage.params)
+      : '';
+    node('list-status').hidden = !listMessage;
+    node('list-error').textContent = listError;
+    node('list-error').hidden = !listError;
+
+    renderProviderList();
+
+    node('back-label').textContent = t('llm.back');
+    node('editor-title').textContent = t(
+      draftId ? 'llm.editProvider' : 'llm.addProvider',
+    );
+    node('delete-wrap').hidden = !draftId;
     node('remove').textContent = t(
       confirmRemove ? 'llm.confirmRemove' : 'llm.remove',
     );
-    const provider = config.providers.find(({ id }) => id === draftId);
-    const protocol = node('protocol').value;
-    const chat = protocol === 'openAiChat';
-    const youdao = protocol === 'youdaoTranslate';
-    const hasSavedKey =
-      provider?.hasSecret &&
-      provider.protocol === protocol &&
-      (!youdao || provider.appId === node('app-id').value.trim());
-    node('endpoint').placeholder = endpoints[protocol];
-    node('app-id-label').hidden = !youdao;
-    node('app-id').hidden = !youdao;
-    node('app-id').required = youdao;
-    node('fetch-models').hidden = !chat;
-    node('clear-wrapper').hidden = !chat || !hasSavedKey;
-    node('secret-label').textContent = t(
-      youdao ? 'llm.appSecret' : 'llm.secret',
-    );
-    node('secret').required = !chat && !hasSavedKey;
-    node('secret').placeholder = t(
-      hasSavedKey
-        ? 'llm.keepSecret'
-        : chat
-          ? 'llm.optionalSecret'
-          : 'llm.requiredSecret',
-    );
-    node('status').textContent = message ? t(message.key, message.params) : '';
-    node('status').hidden = !message;
-    node('error').textContent = error;
-    node('error').hidden = !error;
-  }
+    node('remove').className = confirmRemove
+      ? 'danger-sm'
+      : 'ghost-btn danger-ghost';
+    node('remove-cancel').hidden = !confirmRemove;
+    node('remove-cancel').textContent = t('llm.cancel');
 
-  function fillModelOptions() {
-    const provider = config.providers.find(
-      ({ id }) => id === node('usage-provider').value,
+    node('name-label').textContent = t('llm.name');
+    node('name').placeholder = t('llm.namePlaceholder');
+    node('endpoint-label').textContent = t('llm.endpoint');
+    node('endpoint').placeholder = DEFAULT_OPENAI_ENDPOINT;
+    node('secret-label').textContent = t('llm.secret');
+    node('clear-secret-label').textContent = t('llm.clearSecret');
+    node('cancel').textContent = t('llm.cancel');
+    node('save').textContent = t('llm.saveProvider');
+
+    const provider = llmProviders().find(({ id }) => id === draftId);
+    const hasSavedKey = Boolean(provider?.hasSecret);
+
+    node('secret-saved').hidden = !hasSavedKey;
+    node('secret-saved').textContent = t('llm.keySaved');
+    node('clear-wrapper').hidden = !hasSavedKey;
+    node('secret').required = false;
+    node('secret').placeholder = t(
+      hasSavedKey ? 'llm.keepSecret' : 'llm.optionalSecret',
     );
-    const chat = provider?.protocol === 'openAiChat';
-    node('models').replaceChildren(
-      ...(provider?.models ?? []).map((model) => new Option(model, model)),
+    node('secret').type = secretVisible ? 'text' : 'password';
+    node('toggle-secret').innerHTML = secretVisible ? ICON_EYE_OFF : ICON_EYE;
+    node('toggle-secret').setAttribute('aria-pressed', String(secretVisible));
+    node('toggle-secret').setAttribute(
+      'aria-label',
+      t(secretVisible ? 'llm.hideSecret' : 'llm.showSecret'),
     );
-    node('usage-model-label').hidden = !chat;
-    node('usage-model').hidden = !chat;
-    node('usage-model').disabled = busy || !chat;
-    node('usage-model').required = chat;
+
+    node('editor-status').textContent = editorMessage
+      ? t(editorMessage.key, editorMessage.params)
+      : '';
+    node('editor-status').hidden = !editorMessage;
+    node('editor-error').textContent = editorError;
+    node('editor-error').hidden = !editorError;
+
+    renderModelsSection();
   }
 
   function closeEditor() {
     form.reset();
-    form.hidden = true;
+    editing = false;
     draftId = null;
     discoveredModels = [];
+    modelFilter = '';
+    pickedTranslationModel = '';
+    secretVisible = false;
     confirmRemove = false;
+    editorMessage = null;
+    editorError = '';
   }
 
-  function edit(provider) {
+  function openEditor(provider = null) {
     closeEditor();
+    editing = true;
     draftId = provider?.id ?? null;
     discoveredModels = [...(provider?.models ?? [])];
+    pickedTranslationModel =
+      provider && config.documentTranslation?.providerId === provider.id
+        ? (config.documentTranslation.model ?? '')
+        : '';
     node('name').value = provider?.name ?? '';
-    node('protocol').value = provider?.protocol ?? 'openAiChat';
-    node('endpoint').value = provider?.endpoint ?? endpoints.openAiChat;
-    node('app-id').value = provider?.appId ?? '';
-    node('remove').hidden = !provider;
-    form.hidden = false;
-    error = '';
-    message = null;
+    node('endpoint').value = provider?.endpoint ?? DEFAULT_OPENAI_ENDPOINT;
+    node('models-filter').value = '';
+    listMessage = null;
+    listError = '';
     refresh();
     node('name').focus();
   }
 
   function setConfig(next) {
     config = next;
-    const selected = config.documentTranslation;
-    node('usage-provider').replaceChildren(
-      new Option(t('llm.disabled'), ''),
-      ...config.providers.map(({ id, name }) => new Option(name, id)),
-    );
-    node('usage-provider').value = selected?.providerId ?? '';
-    node('usage-model').value = selected?.model ?? '';
-    node('providers').replaceChildren(
-      ...config.providers.map((provider) => {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'llm-provider';
-        const name = document.createElement('strong');
-        name.textContent = provider.name;
-        const endpoint = document.createElement('code');
-        endpoint.className = 'llm-provider-endpoint';
-        endpoint.textContent = provider.endpoint;
-        button.append(name, endpoint);
-        button.addEventListener('click', () => edit(provider));
-        return button;
-      }),
-    );
-    fillModelOptions();
     onConfig(next);
     refresh();
   }
 
-  function draft() {
+  function buildDraft() {
     return {
       id: draftId,
       name: node('name').value.trim(),
-      protocol: node('protocol').value,
+      protocol: 'openAiChat',
       endpoint: node('endpoint').value.trim(),
-      appId: node('app-id').hidden ? null : node('app-id').value.trim(),
+      appId: null,
       secret: node('secret').value || null,
       clearSecret: node('clear-secret').checked,
       models: discoveredModels,
@@ -198,113 +652,213 @@ export function createLlmSettings(container, { t, onConfig }) {
     for (const control of container.querySelectorAll('button, input, select')) {
       control.disabled = value;
     }
-    fillModelOptions();
   }
 
-  async function operate(action, status) {
+  async function operate(action, statusKey = '', target = 'editor') {
     if (busy) return;
     setBusy(true);
-    error = '';
-    message = status ? { key: status } : null;
+    if (target === 'editor') {
+      editorError = '';
+      editorMessage = statusKey ? { key: statusKey } : null;
+    } else {
+      listError = '';
+      listMessage = statusKey ? { key: statusKey } : null;
+    }
     refresh();
     try {
       await action();
     } catch (failure) {
-      message = null;
-      error = String(failure);
+      if (target === 'editor') {
+        editorMessage = null;
+        editorError = String(failure);
+      } else {
+        listMessage = null;
+        listError = String(failure);
+      }
     } finally {
       setBusy(false);
       refresh();
     }
   }
 
-  node('add').addEventListener('click', () => edit());
-  node('cancel').addEventListener('click', () => {
+  node('add').addEventListener('click', () => openEditor(null));
+  node('empty-add').addEventListener('click', () => openEditor(null));
+
+  const exitEditor = () => {
     closeEditor();
-    message = null;
-    error = '';
     refresh();
-    node('add').focus();
+  };
+  node('back').addEventListener('click', exitEditor);
+  node('cancel').addEventListener('click', exitEditor);
+
+  node('toggle-secret').addEventListener('click', () => {
+    secretVisible = !secretVisible;
+    refresh();
+    node('secret').focus();
   });
+
   node('endpoint').addEventListener('input', () => {
     discoveredModels = [];
-    message = null;
+    modelFilter = '';
+    pickedTranslationModel = '';
+    editorMessage = null;
     refresh();
   });
-  node('protocol').addEventListener('change', () => {
-    node('endpoint').value = endpoints[node('protocol').value];
-    node('secret').value = '';
-    node('clear-secret').checked = false;
-    discoveredModels = [];
-    message = null;
-    error = '';
-    refresh();
+
+  node('models-filter').addEventListener('input', (event) => {
+    modelFilter = event.target.value;
+    renderModelsSection();
   });
-  node('app-id').addEventListener('input', refresh);
+
   node('fetch-models').addEventListener('click', () => {
     if (!node('endpoint').reportValidity()) return;
     void operate(async () => {
-      discoveredModels = await invoke('fetch_llm_models', { draft: draft() });
-      message = {
+      discoveredModels = await invoke('fetch_llm_models', {
+        draft: buildDraft(),
+      });
+      modelFilter = '';
+      node('models-filter').value = '';
+      if (
+        pickedTranslationModel &&
+        !discoveredModels.includes(pickedTranslationModel)
+      ) {
+        pickedTranslationModel = '';
+      }
+      editorMessage = {
         key: 'llm.modelsFound',
         params: { count: discoveredModels.length },
       };
     }, 'llm.fetching');
   });
+
   form.addEventListener('submit', (event) => {
     event.preventDefault();
+    const currentDraft = buildDraft();
+    const chosenModel = pickedTranslationModel;
+    const wasNew = !currentDraft.id;
+    const previousIds = new Set(config.providers.map(({ id }) => id));
+
     void operate(async () => {
-      const next = await invoke('save_llm_provider', { draft: draft() });
+      let next = await invoke('save_llm_provider', { draft: currentDraft });
+      const savedProvider = wasNew
+        ? next.providers.find(({ id }) => !previousIds.has(id))
+        : next.providers.find(({ id }) => id === currentDraft.id);
+      if (savedProvider && chosenModel) {
+        next = await invoke('set_document_translation', {
+          selection: {
+            providerId: savedProvider.id,
+            model: chosenModel,
+          },
+        });
+      }
       closeEditor();
+      listMessage = { key: 'llm.providerSaved' };
       setConfig(next);
-      message = { key: 'llm.providerSaved' };
     });
   });
+
   node('remove').addEventListener('click', () => {
     if (!confirmRemove) {
       confirmRemove = true;
       refresh();
       return;
     }
+    const id = draftId;
     void operate(async () => {
-      const next = await invoke('remove_llm_provider', { id: draftId });
+      const next = await invoke('remove_llm_provider', { id });
       closeEditor();
+      listMessage = { key: 'llm.providerRemoved' };
       setConfig(next);
-      message = { key: 'llm.providerRemoved' };
-    });
-  });
-  node('usage-provider').addEventListener('change', () => {
-    const providerId = node('usage-provider').value;
-    node('usage-model').value =
-      config.documentTranslation?.providerId === providerId
-        ? config.documentTranslation.model
-        : '';
-    fillModelOptions();
-  });
-  usage.addEventListener('submit', (event) => {
-    event.preventDefault();
-    const providerId = node('usage-provider').value;
-    const model = node('usage-model').hidden
-      ? ''
-      : node('usage-model').value.trim();
-    void operate(async () => {
-      setConfig(
-        await invoke('set_document_translation', {
-          selection: providerId ? { providerId, model } : null,
-        }),
-      );
-      message = { key: 'llm.usageSaved' };
     });
   });
 
+  node('remove-cancel').addEventListener('click', () => {
+    confirmRemove = false;
+    refresh();
+  });
+
   setConfig(config);
+
   return {
     refresh,
+    getConfig: () => config,
+    getLlmProviders: llmProviders,
     close() {
       closeEditor();
+      listMessage = null;
+      listError = '';
+      refresh();
     },
     async load() {
-      await operate(async () => setConfig(await invoke('llm_settings')));
+      await operate(
+        async () => setConfig(await invoke('llm_settings')),
+        '',
+        'list',
+      );
+    },
+    async saveTranslationUsage(selection) {
+      const next = await invoke('set_document_translation', { selection });
+      setConfig(next);
+      return next;
+    },
+    async saveTranslateApiConfig({ protocol, name, endpoint, appId, secret }) {
+      const existing = config.providers.find((p) => p.protocol === protocol);
+      const needsProviderSave =
+        !existing ||
+        Boolean(secret) ||
+        existing.endpoint !== endpoint ||
+        (protocol === 'youdaoTranslate' && (existing.appId ?? '') !== appId);
+
+      let providerId = existing?.id;
+
+      if (needsProviderSave) {
+        const previousIds = new Set(config.providers.map(({ id }) => id));
+        const savedConfig = await invoke('save_llm_provider', {
+          draft: {
+            id: existing?.id ?? null,
+            name,
+            protocol,
+            endpoint,
+            appId: protocol === 'youdaoTranslate' ? appId : null,
+            secret: secret || null,
+            clearSecret: false,
+            models: [],
+          },
+        });
+        const saved = existing
+          ? savedConfig.providers.find(({ id }) => id === existing.id)
+          : savedConfig.providers.find(({ id }) => !previousIds.has(id));
+        providerId = saved?.id;
+      }
+
+      if (!providerId) {
+        throw new Error('Could not resolve translation API provider.');
+      }
+      const nextConfig = await invoke('set_document_translation', {
+        selection: { providerId, model: '' },
+      });
+      setConfig(nextConfig);
+      return nextConfig;
+    },
+    async fetchModelsForProvider(providerId) {
+      const provider = llmProviders().find(({ id }) => id === providerId);
+      if (!provider) return [];
+      const draft = {
+        id: provider.id,
+        name: provider.name,
+        protocol: 'openAiChat',
+        endpoint: provider.endpoint,
+        appId: null,
+        secret: null,
+        clearSecret: false,
+        models: provider.models,
+      };
+      const models = await invoke('fetch_llm_models', { draft });
+      const next = await invoke('save_llm_provider', {
+        draft: { ...draft, models },
+      });
+      setConfig(next);
+      return models;
     },
   };
 }
