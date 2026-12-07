@@ -3,7 +3,7 @@ name = "opencrafter"
 version = "0.1.0"
 description = "Local coding challenge workbench"
 edition = "2021"
-license = "MIT"
+license = "AGPL-3.0-only"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
