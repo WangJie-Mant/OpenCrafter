@@ -14,7 +14,7 @@
     <img src="https://img.shields.io/badge/Rust-Backend-dea584?style=flat-square&logo=rust&logoColor=white" alt="Rust" />
     <img src="https://img.shields.io/badge/TypeScript-Frontend-3178c6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
     <img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-555555?style=flat-square" alt="Platforms" />
-    <img src="https://img.shields.io/badge/community-linux_do-blue" alt="linux-do" />
+    <a href="https://linux.do"><img src="https://img.shields.io/badge/community-linux_do-blue" alt="linux-do" /></a>
   </p>
 
 
@@ -63,6 +63,7 @@
     </td>
   </tr>
 </table>
+
 
 ---
 
