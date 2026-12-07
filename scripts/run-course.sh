@@ -15,8 +15,12 @@ for name in "$tester_repo" "$profile"; do
 done
 workspace=$(CDPATH='' cd -- "$workspace" && pwd)
 course_path "$workspace"
+course_activate "$workspace" "${profile##*-}"
 check_runtimes go "$@"
 export GOTOOLCHAIN=auto
+export CLICOLOR_FORCE="${CLICOLOR_FORCE:-1}"
+export FORCE_COLOR="${FORCE_COLOR:-1}"
+export CARGO_TERM_COLOR="${CARGO_TERM_COLOR:-always}"
 if [ ! -t 2 ]; then
   # Propagate through the tester to the starter's own Cargo invocation.
   export CARGO_TERM_PROGRESS_WHEN=never

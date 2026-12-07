@@ -41,9 +41,23 @@ export function parseSetupProgress(chunk, current = initialSetupProgress()) {
       next.percent = Math.max(next.percent, 72);
       next.detailKey = 'setup.stepToolchain';
     } else if (/workspace ready\.?$/i.test(line)) {
+      next.step = Math.max(next.step, 2);
+      next.percent = Math.max(next.percent, 76);
+      next.detailKey = 'setup.stepStarter';
+    } else if (
+      /^Configuring\s+.+ environment and language server/i.test(line)
+    ) {
+      next.step = Math.max(next.step, 2);
+      next.percent = Math.max(next.percent, 82);
+      next.detailKey = 'setup.stepEnvironment';
+    } else if (/environment ready\.?$/i.test(line)) {
       next.step = Math.max(next.step, 3);
       next.percent = Math.max(next.percent, 90);
       next.detailKey = 'setup.stepOpening';
+    } else if (/^Preparing VS Code language support:/i.test(line)) {
+      next.step = Math.max(next.step, 3);
+      next.percent = Math.max(next.percent, 90);
+      next.detailKey = 'setup.stepVscode';
     }
   }
 

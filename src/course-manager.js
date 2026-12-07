@@ -4,6 +4,7 @@ import {
   learningResources,
 } from './course-discovery.js';
 import { createSetupProgressView } from './setup-progress.js';
+import toolchains from '../catalog/toolchains.json' with { type: 'json' };
 
 const ICON_BACK = `
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -74,10 +75,12 @@ const template = `
           <p id="manager-configure-lang-desc" class="setting-note"></p>
           <div id="manager-configure-langs" class="configure-lang-grid" role="radiogroup"></div>
           <p id="manager-configure-runtime" class="setting-note" hidden></p>
+          <p id="manager-configure-extension" class="setting-note" hidden></p>
         </div>
       </div>
       <div class="manager-stage-foot">
         <button id="manager-configure-cancel" type="button"></button>
+        <button id="manager-configure-vscode" type="button" hidden></button>
         <button id="manager-configure-start" class="primary-sm" type="button"></button>
       </div>
     </div>
@@ -105,6 +108,7 @@ export function createCourseManager({
   downloadAndOpen,
   relocate,
   openLink,
+  openVsCode,
   search,
   inspect,
 }) {
@@ -190,12 +194,13 @@ export function createCourseManager({
     }
   }
 
-  function openConfigureView(courseId) {
+  function openConfigureView(courseId, selectedLanguage) {
     const ctx = state();
     const course = ctx.catalog.find(({ id }) => id === courseId);
     if (!course || !course.languages.length) return;
     configureCourseId = course.id;
     const preferred = [
+      selectedLanguage,
       languageFilter,
       ctx.language?.id,
       localStorage.getItem(`language:${course.id}`),
@@ -218,10 +223,17 @@ export function createCourseManager({
     render();
 
     try {
-      await downloadAndOpen(profileId, {
+      const warnings = await downloadAndOpen(profileId, {
         onLog: (chunk) => progressView.appendLog(chunk),
         onPhase: (patch) => progressView.update(patch),
       });
+      if (warnings?.length) {
+        downloadFailed = true;
+        progressView.setError(warnings.join('\n'));
+        busy = false;
+        render();
+        return;
+      }
       progressView.update({
         step: 4,
         percent: 100,
@@ -300,10 +312,12 @@ export function createCourseManager({
     configureLangId = activeLang.id;
 
     const runtimeEl = find('configure-runtime');
-    if (activeLang.runtime.length) {
+    const server = toolchains[activeLang.id]?.server[0];
+    const tools = [...activeLang.runtime, server].filter(Boolean);
+    if (tools.length) {
       runtimeEl.hidden = false;
       runtimeEl.textContent = t('manager.runtimePrefix', {
-        tools: activeLang.runtime.join(', '),
+        tools: tools.join(', '),
       });
     } else {
       runtimeEl.hidden = true;
@@ -312,14 +326,29 @@ export function createCourseManager({
     const profileId = `${course.id}-${activeLang.id}`;
     const isInstalled = ctx.installed.has(profileId);
     const isArchived = !isInstalled && ctx.archived.has(profileId);
+    const extension = toolchains[activeLang.id]?.extension;
+    const extensionNote = find('configure-extension');
+    extensionNote.hidden = !extension || isArchived;
+    extensionNote.textContent = extensionNote.hidden
+      ? ''
+      : t(
+          ctx.vscodeCached?.has(profileId)
+            ? 'manager.vscodeCached'
+            : 'manager.vscodeLanguageSupport',
+          { extension },
+        );
 
     find('configure-cancel').textContent = t('manager.cancel');
     find('configure-cancel').disabled = busy;
+    const vscodeButton = find('configure-vscode');
+    vscodeButton.hidden = !isInstalled || !ctx.vscode?.has(profileId);
+    vscodeButton.disabled = busy;
+    vscodeButton.textContent = t('manager.openVscode');
 
     const startBtn = find('configure-start');
     startBtn.disabled = busy;
     startBtn.textContent = isInstalled
-      ? t('manager.open')
+      ? t('manager.configureEnvironment')
       : isArchived
         ? t('manager.restore')
         : t('manager.downloadAndOpen');
@@ -468,6 +497,15 @@ export function createCourseManager({
     actions.append(langSelect, primaryBtn);
 
     if (isInstalled) {
+      const configureBtn = document.createElement('button');
+      configureBtn.type = 'button';
+      configureBtn.className = 'ghost-btn';
+      configureBtn.textContent = t('manager.configureEnvironment');
+      configureBtn.disabled = busy;
+      configureBtn.addEventListener('click', () =>
+        openConfigureView(course.id, selectedLang.id),
+      );
+      actions.append(configureBtn);
       const removeBtn = document.createElement('button');
       removeBtn.type = 'button';
       removeBtn.className = 'ghost-btn danger-ghost';
@@ -481,6 +519,7 @@ export function createCourseManager({
           allowAll: installedCount > 1,
           courseTitle: course.title,
           courseId: course.id,
+          removeVscode: false,
         };
         render();
       });
@@ -520,6 +559,26 @@ export function createCourseManager({
       prompt.textContent = t('manager.confirmRemovePrompt', {
         label: pendingRemoval.label,
       });
+      const options = document.createElement('div');
+      options.append(prompt);
+      const targets = pendingRemoval.allowAll
+        ? variants.filter(({ id }) => installed.has(id))
+        : [selectedItem];
+      const hasExtension = targets.some(
+        ({ language }) => toolchains[language.id]?.extension,
+      );
+      if (hasExtension) {
+        const label = document.createElement('label');
+        label.className = 'setting-note';
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.checked = pendingRemoval.removeVscode;
+        checkbox.addEventListener('change', () => {
+          pendingRemoval.removeVscode = checkbox.checked;
+        });
+        label.append(checkbox, t('manager.removeVscode'));
+        options.append(document.createElement('br'), label);
+      }
 
       const confirmBtns = document.createElement('div');
       confirmBtns.className = 'course-confirm-btns';
@@ -530,8 +589,15 @@ export function createCourseManager({
       confirmOne.textContent = t('manager.confirm');
       confirmOne.disabled = busy;
       confirmOne.addEventListener('click', () => {
-        const target = pendingRemoval.target;
-        void operate(() => relocate({ ...target, restore: false }));
+        const { target, removeVscode } = pendingRemoval;
+        void operate(async () => {
+          const warnings = await relocate({
+            ...target,
+            restore: false,
+            removeVscode,
+          });
+          if (warnings?.length) setBanner(warnings.join('\n'), 'error');
+        });
       });
       confirmBtns.append(confirmOne);
 
@@ -542,8 +608,15 @@ export function createCourseManager({
         confirmAll.textContent = t('manager.removeAll');
         confirmAll.disabled = busy;
         confirmAll.addEventListener('click', () => {
-          const courseId = pendingRemoval.courseId;
-          void operate(() => relocate({ course: courseId, restore: false }));
+          const { courseId, removeVscode } = pendingRemoval;
+          void operate(async () => {
+            const warnings = await relocate({
+              course: courseId,
+              restore: false,
+              removeVscode,
+            });
+            if (warnings?.length) setBanner(warnings.join('\n'), 'error');
+          });
         });
         confirmBtns.append(confirmAll);
       }
@@ -559,7 +632,7 @@ export function createCourseManager({
       });
       confirmBtns.append(cancelBtn);
 
-      confirmBar.append(prompt, confirmBtns);
+      confirmBar.append(options, confirmBtns);
       card.append(confirmBar);
     }
 
@@ -867,6 +940,13 @@ export function createCourseManager({
   });
   find('back').addEventListener('click', returnToBrowse);
   find('configure-cancel').addEventListener('click', returnToBrowse);
+  find('configure-vscode').addEventListener('click', () => {
+    const profile = `${configureCourseId}-${configureLangId}`;
+    void operate(async () => {
+      await openVsCode(profile);
+      dialog.close();
+    });
+  });
   find('download-back').addEventListener('click', returnToBrowse);
 
   find('configure-start').addEventListener('click', () => {
@@ -877,7 +957,7 @@ export function createCourseManager({
     const profileId = `${course.id}-${lang.id}`;
     const isInstalled = ctx.installed.has(profileId);
     const isArchived = !isInstalled && ctx.archived.has(profileId);
-    if (!isInstalled && !isArchived) {
+    if (!isArchived) {
       void startDownloadFlow(profileId, course.shortName, lang.title);
       return;
     }

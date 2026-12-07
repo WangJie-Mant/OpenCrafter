@@ -148,6 +148,7 @@ if [ ! -f "$submission/$entry" ] || [ ! -x "$submission/your_program.sh" ]; then
   printf 'Existing workspace %s is missing %s or its executable launcher.\n' "$submission" "$entry" >&2
   exit 1
 fi
+course_activate "$workspace" "$language"
 if ! check_runtimes "$@"; then
   printf 'The starter is available. Install the tools listed above before running tests.\n'
 fi

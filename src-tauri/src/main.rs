@@ -4,9 +4,11 @@
 )]
 
 mod download;
+mod language_server;
 mod llm;
 mod platform;
 mod storage;
+mod toolchains;
 mod translations;
 mod upstream;
 
@@ -25,6 +27,7 @@ const CATALOG: &str = include_str!("../../catalog/catalog.json");
 const COURSE_TOOLS: &str = include_str!("../../scripts/course-tools.sh");
 const SETUP_SCRIPT: &str = include_str!("../../scripts/setup-course.sh");
 const RUN_SCRIPT: &str = include_str!("../../scripts/run-course.sh");
+const ENVIRONMENT_SCRIPT: &str = include_str!("../../scripts/setup-environment.sh");
 
 struct Workspace {
     root: Mutex<PathBuf>,
@@ -218,6 +221,9 @@ struct Catalog<'a> {
     courses: &'a [Course],
     installed: Vec<String>,
     archived: Vec<String>,
+    vscode: Vec<String>,
+    #[serde(rename = "vscodeCached")]
+    vscode_cached: Vec<String>,
     root: String,
 }
 
@@ -226,12 +232,22 @@ fn course_catalog(workspace: State<Workspace>) -> Result<serde_json::Value, Stri
     let root = workspace.root()?;
     let mut installed = Vec::new();
     let mut archived = Vec::new();
+    let mut vscode = Vec::new();
+    let mut vscode_cached = Vec::new();
+    let code_available = toolchains::vscode_available();
     let courses = workspace.courses(&root)?;
     for course in &courses {
         for language in &course.languages {
             let profile = Profile::new(course, language);
             if profile.downloaded(&root) {
                 installed.push(profile.id.clone());
+                let (can_open, cached) = toolchains::vscode_status(&root, &profile, code_available);
+                if can_open {
+                    vscode.push(profile.id.clone());
+                }
+                if cached {
+                    vscode_cached.push(profile.id.clone());
+                }
             }
             if profile.downloaded(&root.join(".removed-courses")) {
                 archived.push(profile.id);
@@ -242,6 +258,8 @@ fn course_catalog(workspace: State<Workspace>) -> Result<serde_json::Value, Stri
         courses: &courses,
         installed,
         archived,
+        vscode,
+        vscode_cached,
         root: root.display().to_string(),
     })
     .map_err(|err| err.to_string())
@@ -347,12 +365,34 @@ fn move_downloads(root: &Path, profiles: &[Profile], restore: bool) -> Result<()
 }
 
 #[tauri::command]
-fn manage_download(
-    workspace: State<Workspace>,
+async fn manage_download(
+    app: tauri::AppHandle,
+    course: Option<String>,
+    profile: Option<String>,
+    restore: bool,
+    remove_vscode: Option<bool>,
+) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let workspace = app.state::<Workspace>();
+        relocate_downloads(
+            &workspace,
+            course.as_deref(),
+            profile.as_deref(),
+            restore,
+            remove_vscode.unwrap_or(false),
+        )
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
+fn relocate_downloads(
+    workspace: &Workspace,
     course: Option<&str>,
     profile: Option<&str>,
     restore: bool,
-) -> Result<(), String> {
+    remove_vscode: bool,
+) -> Result<Vec<String>, String> {
     let _operation = workspace
         .operation
         .try_lock()
@@ -378,7 +418,22 @@ fn manage_download(
     if profiles.is_empty() {
         return Err("This course has no downloaded workspaces.".into());
     }
-    move_downloads(&root, &profiles, restore)
+    let extension_cleanup = if remove_vscode && !restore {
+        Some(workspace.courses(&root)?)
+    } else {
+        None
+    };
+    let _lock = platform::lock_workspace(&root)?;
+    move_downloads(&root, &profiles, restore)?;
+    let mut warnings = Vec::new();
+    if let Some(courses) = extension_cleanup {
+        for extension in toolchains::unused_extensions(&root, &profiles, &courses) {
+            if let Err(error) = toolchains::remove_extension(&root, extension) {
+                warnings.push(format!("{extension}: {error}"));
+            }
+        }
+    }
+    Ok(warnings)
 }
 
 #[derive(Serialize)]
@@ -668,8 +723,8 @@ set -- "$workspace" "$@"
         match reader.read_until(b'\n', &mut line) {
             Ok(0) => break,
             Ok(_) => {
-                let text = String::from_utf8_lossy(&line);
-                let text = platform::log_line(&text);
+                let raw_text = String::from_utf8_lossy(&line);
+                let text = platform::log_line(&raw_text);
                 if let Some(cargo) = &mut cargo {
                     if cargo.collects(&text) {
                         continue;
@@ -689,7 +744,12 @@ set -- "$workspace" "$@"
                 {
                     completed_stages.push(number);
                 }
-                let _ = log.send(text.into_owned());
+                let output_line = if script == RUN_SCRIPT {
+                    platform::ansi_log_line(&raw_text)
+                } else {
+                    text
+                };
+                let _ = log.send(output_line.into_owned());
             }
             Err(err) => {
                 let _ = child.kill();
@@ -715,12 +775,64 @@ set -- "$workspace" "$@"
     })
 }
 
+fn configure_language_toolchain(
+    root: &Path,
+    profile: &Profile,
+    log: Channel<String>,
+) -> Vec<String> {
+    let mut warnings = Vec::new();
+    match toolchains::for_language(&profile.language.id) {
+        Ok(toolchain) => {
+            let runtime = profile.language.runtime.join(" ");
+            let mut args = vec![
+                profile.id.as_str(),
+                &profile.language.id,
+                &toolchain.server[0],
+                &toolchain.setup,
+                &runtime,
+            ];
+            args.extend(toolchain.tools.iter().map(String::as_str));
+            match run_script(root, profile, ENVIRONMENT_SCRIPT, &args, log.clone()) {
+                Ok(result) if result.passed => {}
+                Ok(_) => warnings.push(
+                    "The environment setup did not finish. See the output log for details."
+                        .to_owned(),
+                ),
+                Err(error) => warnings.push(error),
+            }
+            if let Some(extension) = &toolchain.extension {
+                let _ = log.send(format!(
+                    "Preparing VS Code language support: {extension}…\n"
+                ));
+                match toolchains::prepare_extension(root, extension) {
+                    Ok(toolchains::ExtensionSetup::Cached) => {
+                        let _ = log.send(format!(
+                            "Cached {extension} as a VSIX for installation in VS Code.\n"
+                        ));
+                    }
+                    Ok(toolchains::ExtensionSetup::Reused) => {
+                        let _ = log.send(format!(
+                            "Reusing {extension} from your VS Code installation.\n"
+                        ));
+                    }
+                    Ok(toolchains::ExtensionSetup::Scoped) => {}
+                    Err(error) => {
+                        warnings.push(format!("Could not configure {extension}: {error}"))
+                    }
+                }
+            }
+        }
+        Err(error) => warnings.push(error),
+    }
+    warnings
+}
+
 #[tauri::command]
 async fn prepare_workspace(
     app: tauri::AppHandle,
     profile: String,
     log: Channel<String>,
-) -> Result<(), String> {
+) -> Result<Vec<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let workspace = app.state::<Workspace>();
         let _operation = workspace
@@ -743,10 +855,37 @@ async fn prepare_workspace(
         if profile.downloaded(&root.join(".removed-courses")) && !profile.downloaded(&root) {
             return Err("Restore this removed workspace from the course library.".into());
         }
-        if run_script(&root, &profile, SETUP_SCRIPT, &args, log)?.passed {
+        if !run_script(&root, &profile, SETUP_SCRIPT, &args, log.clone())?.passed {
+            return Err("Setup failed. See the output for details.".into());
+        }
+        Ok(configure_language_toolchain(&root, &profile, log))
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
+#[tauri::command]
+async fn install_language_support(
+    app: tauri::AppHandle,
+    profile: String,
+    log: Channel<String>,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let workspace = app.state::<Workspace>();
+        let _operation = workspace
+            .operation
+            .try_lock()
+            .map_err(|_| "A workspace operation is running.")?;
+        let profile = workspace.profile(&profile)?;
+        let root = workspace.root()?;
+        if !profile.downloaded(&root) {
+            return Err("Download this workspace first.".into());
+        }
+        let warnings = configure_language_toolchain(&root, &profile, log);
+        if warnings.is_empty() {
             Ok(())
         } else {
-            Err("Setup failed. See the output for details.".into())
+            Err(warnings.join("\n"))
         }
     })
     .await
@@ -864,6 +1003,7 @@ fn main() {
                 custom.unwrap_or_else(|| default_root.clone())
             };
             app.manage(llm::Llm::new(settings.with_file_name("llm.json")));
+            app.manage(language_server::LanguageServers::default());
             app.manage(Workspace {
                 root: Mutex::new(root),
                 default_root,
@@ -881,6 +1021,7 @@ fn main() {
             manage_download,
             workspace_status,
             open_workspace,
+            toolchains::open_course_vscode,
             read_stage,
             translations::translate_stage,
             llm::llm_settings,
@@ -890,14 +1031,24 @@ fn main() {
             llm::set_document_translation,
             download::test_download_connectivity,
             read_source,
+            language_server::start_language_server,
+            language_server::send_language_message,
+            language_server::send_language_messages,
+            language_server::stop_language_server,
             save_source,
             create_source,
             open_reference,
             prepare_workspace,
+            install_language_support,
             run_stage
         ])
-        .run(tauri::generate_context!())
-        .expect("could not start AutoCrafter");
+        .build(tauri::generate_context!())
+        .expect("could not start AutoCrafter")
+        .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                app.state::<language_server::LanguageServers>().stop_all();
+            }
+        });
 }
 
 #[cfg(test)]

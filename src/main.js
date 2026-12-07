@@ -1,13 +1,24 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { basicSetup, EditorView } from 'codemirror';
+import { autocompletion } from '@codemirror/autocomplete';
 import { Compartment, EditorState } from '@codemirror/state';
-import { keymap } from '@codemirror/view';
+import { keymap, tooltips } from '@codemirror/view';
 import {
   defaultHighlightStyle,
+  indentUnit,
   syntaxHighlighting,
 } from '@codemirror/language';
 import { oneDarkHighlightStyle } from '@codemirror/theme-one-dark';
 import { createCourseManager } from './course-manager.js';
+import { createLanguageTools } from './editor-lsp.js';
+import {
+  createEditorTooltipSpace,
+  EDITOR_INDENT_UNIT,
+  EDITOR_TAB_SIZE,
+  indentWithSpaces,
+  outdentWithSpaces,
+  positionCompletionInfo,
+} from './editor-ux.js';
 import {
   normalizeCourseLanguage,
   normalizeUiLanguage,
@@ -16,6 +27,7 @@ import {
 } from './i18n.js';
 import { createSettingsDialog } from './settings-dialog.js';
 import { createSetupProgressView } from './setup-progress.js';
+import { createTerminalLogView } from './terminal-log.js';
 import './style.css';
 
 const STORAGE = {
@@ -170,7 +182,13 @@ document.querySelector('#app').innerHTML = `
               <button id="new-file" class="tab-add" type="button">+</button>
             </div>
             <div class="editor-actions">
-              <span id="file-state" class="file-state"></span>
+              <div id="language-support" class="lsp-control" hidden>
+                <span id="language-server-state" class="lsp-pill" role="status">
+                  <span class="lsp-dot" aria-hidden="true"></span>
+                  <span id="language-server-label" class="lsp-label"></span>
+                </span>
+                <button id="install-language-support" class="lsp-install-btn" type="button" hidden></button>
+              </div>
               <button id="save" class="save-btn" type="button" disabled><span id="save-label"></span> <kbd>⌘S</kbd></button>
             </div>
           </div>
@@ -194,13 +212,26 @@ document.querySelector('#app').innerHTML = `
               <kbd>⌘J</kbd>
             </button>
             <span id="result" role="status"></span>
+            <div id="log-filters" class="output-filters" role="tablist" aria-label="Output filter">
+              <button class="output-filter is-active" type="button" role="tab" aria-selected="true" data-filter="all">
+                <span id="filter-all-label"></span>
+              </button>
+              <button class="output-filter" type="button" role="tab" aria-selected="false" data-filter="program">
+                <span id="filter-program-label"></span>
+                <span id="filter-program-count" class="output-filter-count" hidden></span>
+              </button>
+              <button class="output-filter" type="button" role="tab" aria-selected="false" data-filter="errors">
+                <span id="filter-errors-label"></span>
+                <span id="filter-errors-count" class="output-filter-count is-error" hidden></span>
+              </button>
+            </div>
           </div>
           <div class="output-actions">
             <button id="output-next" class="next-inline" type="button" hidden></button>
             <button id="clear-log" class="ghost-btn" type="button"></button>
           </div>
         </div>
-        <pre id="log" tabindex="0" aria-label="Command output" hidden></pre>
+        <div id="log" tabindex="0" role="log" aria-label="Command output" hidden></div>
       </section>
     </main>
   </div>
@@ -238,6 +269,8 @@ const model = {
   catalog: [],
   installed: new Set(),
   archived: new Set(),
+  vscode: new Set(),
+  vscodeCached: new Set(),
   workspaceRoot: '',
   profile: '',
   course: null,
@@ -256,6 +289,7 @@ const model = {
   editor: null,
   saved: '',
   busy: false,
+  installingLsp: false,
   loadingFile: false,
   setupActive: false,
   setupFailed: false,
@@ -272,12 +306,71 @@ const model = {
   ),
   resultKey: 'output.ready',
   resultKind: '',
-  logPlaceholder: true,
 };
 
 const t = (key, params) => translate(model.uiLanguage, key, params);
+let languageToolStatus = null;
+function renderLanguageToolStatus() {
+  const container = byId('language-support');
+  const pill = byId('language-server-state');
+  const label = byId('language-server-label');
+  const installBtn = byId('install-language-support');
+  container.hidden = !languageToolStatus;
+  if (!languageToolStatus) return;
+
+  const { state, program, extension } = languageToolStatus;
+  const displayName = extension || program;
+  const visualState = model.installingLsp ? 'installing' : state;
+  label.textContent = displayName;
+  pill.className = `lsp-pill is-${visualState}`;
+
+  const detail =
+    extension && program && extension !== program
+      ? `${extension} · ${program}`
+      : displayName;
+  if (visualState === 'installing') {
+    pill.title = t('output.installingLsp');
+  } else if (state === 'ready') {
+    pill.title = t('editor.lspReady', { name: detail });
+  } else if (state === 'starting') {
+    pill.title = t('editor.lspStarting', { name: detail });
+  } else {
+    pill.title = t('editor.lspUnavailable', { name: detail });
+  }
+
+  const showInstall = state === 'unavailable' || model.installingLsp;
+  installBtn.hidden = !showInstall;
+  installBtn.disabled = model.busy || model.loadingFile || !model.ready;
+  installBtn.textContent = model.installingLsp
+    ? t('editor.lspInstallingBtn')
+    : t('editor.lspInstallBtn');
+  installBtn.title = t('editor.lspInstallTitle', { name: displayName });
+}
+
+const languageTools = createLanguageTools({
+  reportStatus(status) {
+    languageToolStatus = status;
+    renderLanguageToolStatus();
+  },
+  async openFile(name) {
+    if (!model.files.includes(name)) return null;
+    await selectFile(name);
+    return model.file === name ? model.editor : null;
+  },
+});
 const setupProgressView = createSetupProgressView(byId('setup-progress-wrap'), {
   t,
+});
+const terminalLog = createTerminalLogView(byId('log'), {
+  t,
+  onCountsChange({ program, errors }) {
+    const progCount = byId('filter-program-count');
+    const errCount = byId('filter-errors-count');
+    progCount.textContent = String(program);
+    progCount.hidden = program === 0;
+    errCount.textContent = String(errors);
+    errCount.hidden = errors === 0;
+  },
 });
 
 const isDirty = () =>
@@ -599,14 +692,7 @@ function updateControls() {
   byId('workspace-folder').disabled = unavailable || !model.ready;
 
   if (unavailable) closePickers();
-
-  const stateEl = byId('file-state');
-  stateEl.textContent = dirty
-    ? t('editor.unsaved')
-    : model.file
-      ? t('editor.saved')
-      : '';
-  stateEl.classList.toggle('is-dirty', dirty);
+  renderLanguageToolStatus();
 
   for (const tab of byId('file-tabs').children) {
     const isActive = tab.dataset.file === model.file;
@@ -630,15 +716,7 @@ function setResultStatus(key, kind = '') {
 }
 
 function appendLog(text) {
-  const log = byId('log');
-  if (model.logPlaceholder) {
-    log.textContent = '';
-    model.logPlaceholder = false;
-  }
-  // eslint-disable-next-line no-control-regex -- ANSI terminal sequences start with ESC.
-  const clean = text.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '');
-  log.textContent = (log.textContent + clean).slice(-150_000);
-  log.scrollTop = log.scrollHeight;
+  terminalLog.append(text);
 }
 
 function commandLog() {
@@ -650,7 +728,7 @@ function commandLog() {
 function showError(error) {
   setOutputOpen(true);
   setResultStatus('output.error', 'error');
-  appendLog(`\n${String(error)}\n`);
+  terminalLog.appendError(error);
 }
 
 function renderNavigation() {
@@ -1013,7 +1091,7 @@ function renderFiles() {
     ?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
 }
 
-async function editorFor(code) {
+async function editorFor(code, name) {
   const language = (await languageExtensions[model.language.id]?.()) ?? [];
   model.editor?.destroy();
   model.editor = new EditorView({
@@ -1035,16 +1113,41 @@ async function editorFor(code) {
             return true;
           },
         },
+        {
+          key: 'Tab',
+          run: indentWithSpaces,
+          shift: outdentWithSpaces,
+        },
       ]),
       basicSetup,
+      EditorState.tabSize.of(EDITOR_TAB_SIZE),
+      indentUnit.of(EDITOR_INDENT_UNIT),
+      tooltips({ tooltipSpace: createEditorTooltipSpace() }),
+      autocompletion({
+        activateOnTypingDelay: 60,
+        interactionDelay: 40,
+        updateSyncTime: 40,
+        maxRenderedOptions: 80,
+        positionInfo: positionCompletionInfo,
+      }),
       language,
+      languageTools.compartment.of(languageTools.fallbackExtensions),
       editorTheme.of(editorThemeExtensions()),
       readOnly.of(EditorState.readOnly.of(false)),
       EditorView.contentAttributes.of({ 'aria-label': 'Source code' }),
       EditorView.updateListener.of((update) => {
-        if (update.docChanged) queueMicrotask(updateControls);
+        if (update.docChanged) {
+          languageTools.changed();
+          queueMicrotask(updateControls);
+        }
       }),
     ],
+  });
+  void languageTools.attach(model.editor, {
+    profile: model.profile,
+    root: model.workspaceRoot,
+    language: model.language.id,
+    name,
   });
 }
 
@@ -1058,6 +1161,7 @@ async function saveSource() {
     expected: model.saved,
   });
   model.saved = content;
+  languageTools.saved(model.file, content);
 }
 
 async function selectFile(name) {
@@ -1067,7 +1171,7 @@ async function selectFile(name) {
   try {
     await saveSource();
     const code = await invoke('read_source', { profile: model.profile, name });
-    await editorFor(code);
+    await editorFor(code, name);
     model.file = name;
     model.saved = code;
   } catch (error) {
@@ -1150,6 +1254,7 @@ async function activateWorkspace(id, reload = false) {
 
   const { course, language } = option;
   model.editor?.destroy();
+  languageTools.close();
   Object.assign(model, {
     profile: id,
     course,
@@ -1160,7 +1265,6 @@ async function activateWorkspace(id, reload = false) {
     filter: '',
     setupActive: false,
     setupFailed: false,
-    logPlaceholder: true,
   });
   byId('setup-progress-wrap').hidden = true;
   byId('stage-filter').value = '';
@@ -1170,7 +1274,7 @@ async function activateWorkspace(id, reload = false) {
   byId('source-folder-label').textContent =
     `${language.entry.split('/').slice(0, -1).join('/')}/`;
   byId('setup-title').textContent = `${course.shortName} · ${language.title}`;
-  byId('log').textContent = t('output.placeholder');
+  terminalLog.setPlaceholder();
   setResultStatus('output.ready');
   localStorage.setItem(STORAGE.profile, id);
   localStorage.setItem(`language:${course.id}`, language.id);
@@ -1280,14 +1384,16 @@ function applyTranslations() {
   byId('new-file-label').textContent = t('editor.newFileIn');
   byId('create-file-btn').textContent = t('editor.create');
   byId('cancel-file').textContent = t('editor.cancel');
+  renderLanguageToolStatus();
 
   byId('output-heading').textContent = t('output.heading');
   byId('toggle-output').title = t('output.toggleTitle');
   byId('output-next').textContent = t('output.nextStage');
   byId('clear-log').textContent = t('output.clear');
-  if (model.logPlaceholder) {
-    byId('log').textContent = t('output.placeholder');
-  }
+  byId('filter-all-label').textContent = t('output.filterAll');
+  byId('filter-program-label').textContent = t('output.filterProgram');
+  byId('filter-errors-label').textContent = t('output.filterErrors');
+  terminalLog.refreshLabels();
   setResultStatus(model.resultKey, model.resultKind);
 
   updateSetupCopy();
@@ -1325,6 +1431,44 @@ async function initialize() {
   await activateWorkspace(first.id);
 }
 
+async function installLanguageSupport() {
+  if (model.busy || model.loadingFile || !model.ready || !model.profile) return;
+  const profile = model.profile;
+  model.busy = true;
+  model.installingLsp = true;
+  terminalLog.clear();
+  setResultStatus('output.installingLsp', 'running');
+  updateControls();
+
+  let installed = false;
+  try {
+    await invoke('install_language_support', {
+      profile,
+      log: commandLog(),
+    });
+    terminalLog.flush();
+    await refreshCatalog();
+    setResultStatus('output.lspReady', 'passed');
+    installed = true;
+  } catch (error) {
+    showError(error);
+  } finally {
+    model.busy = false;
+    model.installingLsp = false;
+    updateControls();
+  }
+
+  if (installed && model.profile === profile && model.editor && model.file) {
+    void languageTools.attach(model.editor, {
+      profile: model.profile,
+      root: model.workspaceRoot,
+      language: model.language.id,
+      name: model.file,
+      force: true,
+    });
+  }
+}
+
 async function save() {
   if (model.busy || model.loadingFile || !isDirty()) return;
   model.busy = true;
@@ -1344,8 +1488,7 @@ async function run() {
   const slug = model.stage;
   model.busy = true;
   setOutputOpen(true);
-  model.logPlaceholder = false;
-  byId('log').textContent = '';
+  terminalLog.clear();
   setResultStatus('output.running', 'running');
   updateControls();
   try {
@@ -1355,6 +1498,7 @@ async function run() {
       slug,
       log: commandLog(),
     });
+    terminalLog.flush();
     model.completed = result.completed;
     setResultStatus(
       result.passed ? 'output.passed' : 'output.failed',
@@ -1387,8 +1531,9 @@ async function prepare() {
   channel.onmessage = (chunk) => setupProgressView.appendLog(chunk);
 
   let status;
+  let warnings;
   try {
-    await invoke('prepare_workspace', {
+    warnings = await invoke('prepare_workspace', {
       profile: model.profile,
       log: channel,
     });
@@ -1426,6 +1571,7 @@ async function prepare() {
       finished: true,
     });
     applyStatus(status);
+    if (warnings?.length) showError(warnings.join('\n'));
   }
 }
 
@@ -1475,6 +1621,9 @@ document.addEventListener('pointerdown', (event) => {
   }
 });
 
+byId('install-language-support').addEventListener('click', () => {
+  void installLanguageSupport();
+});
 byId('save').addEventListener('click', save);
 byId('run').addEventListener('click', run);
 byId('prepare').addEventListener('click', () => prepare().catch(showError));
@@ -1490,10 +1639,23 @@ byId('toggle-output').addEventListener('click', () =>
   setOutputOpen(!model.outputOpen),
 );
 byId('clear-log').addEventListener('click', () => {
-  model.logPlaceholder = false;
-  byId('log').textContent = '';
+  terminalLog.clear();
   if (!model.busy) setResultStatus('output.ready');
 });
+
+for (const button of document.querySelectorAll('#log-filters .output-filter')) {
+  button.addEventListener('click', () => {
+    const next = button.dataset.filter;
+    terminalLog.setFilter(next);
+    for (const item of document.querySelectorAll(
+      '#log-filters .output-filter',
+    )) {
+      const selected = item.dataset.filter === next;
+      item.classList.toggle('is-active', selected);
+      item.setAttribute('aria-selected', String(selected));
+    }
+  });
+}
 
 byId('stage-filter').addEventListener('input', (event) => {
   model.filter = event.target.value;
@@ -1599,10 +1761,19 @@ byId('workspace-folder').addEventListener('click', () =>
 );
 
 async function refreshCatalog() {
-  const { courses, installed, archived, root } = await invoke('course_catalog');
+  const {
+    courses,
+    installed,
+    archived,
+    vscode = [],
+    vscodeCached = [],
+    root,
+  } = await invoke('course_catalog');
   model.catalog = courses;
   model.installed = new Set(installed);
   model.archived = new Set(archived);
+  model.vscode = new Set(vscode);
+  model.vscodeCached = new Set(vscodeCached);
   model.workspaceRoot = root;
   settingsDialog.refresh();
 }
@@ -1647,9 +1818,10 @@ async function relocateCourse(target) {
   model.busy = true;
   updateControls();
   let affectsActive;
+  let warnings;
   try {
     await saveSource();
-    await invoke('manage_download', target);
+    warnings = await invoke('manage_download', target);
     await refreshCatalog();
     renderTopSwitchers();
     affectsActive =
@@ -1661,17 +1833,19 @@ async function relocateCourse(target) {
   if (affectsActive) {
     await activateWorkspace(model.profile, true);
   }
+  return warnings;
 }
 
 async function downloadAndOpenCourse(id, { onLog, onPhase }) {
   if (model.busy || model.loadingFile) return;
   model.busy = true;
   updateControls();
+  let warnings;
   try {
     await saveSource();
     const channel = new Channel();
     channel.onmessage = (chunk) => onLog?.(chunk);
-    await invoke('prepare_workspace', {
+    warnings = await invoke('prepare_workspace', {
       profile: id,
       log: channel,
     });
@@ -1686,12 +1860,17 @@ async function downloadAndOpenCourse(id, { onLog, onPhase }) {
     updateControls();
   }
   await activateWorkspace(id, true);
+  return warnings;
 }
 
 const courseManager = createCourseManager({
   state: () => model,
   t,
   openLink: (url) => invoke('open_reference', { url }),
+  async openVsCode(profile) {
+    await invoke('open_course_vscode', { profile });
+    await refreshCatalog();
+  },
   search: (refresh) => invoke('search_upstream', { refresh }),
   inspect: inspectCourse,
   select: async (id) => {

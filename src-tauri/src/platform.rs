@@ -57,7 +57,15 @@ pub(crate) fn plain_output(line: &str) -> Cow<'_, str> {
     TERMINAL_CONTROL.replace_all(line, "")
 }
 
-pub(crate) fn log_line(line: &str) -> Cow<'_, str> {
+pub(crate) fn strip_non_sgr_controls(line: &str) -> Cow<'_, str> {
+    static NON_SGR_CONTROL: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"\x1b(?:\[[0-?]*[ -/]*[@-ln-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))")
+            .expect("valid non-SGR terminal control pattern")
+    });
+    NON_SGR_CONTROL.replace_all(line, "")
+}
+
+fn final_line_frame(line: &str) -> (&str, bool) {
     let (text, newline) = line.strip_suffix('\n').map_or((line, false), |text| {
         (text.strip_suffix('\r').unwrap_or(text), true)
     });
@@ -65,7 +73,24 @@ pub(crate) fn log_line(line: &str) -> Cow<'_, str> {
         .rsplit('\r')
         .find(|frame| !frame.is_empty())
         .unwrap_or("");
+    (frame, newline)
+}
+
+pub(crate) fn log_line(line: &str) -> Cow<'_, str> {
+    let (frame, newline) = final_line_frame(line);
     let frame = plain_output(frame);
+    if newline {
+        let mut frame = frame.into_owned();
+        frame.push('\n');
+        Cow::Owned(frame)
+    } else {
+        frame
+    }
+}
+
+pub(crate) fn ansi_log_line(line: &str) -> Cow<'_, str> {
+    let (frame, newline) = final_line_frame(line);
+    let frame = strip_non_sgr_controls(frame);
     if newline {
         let mut frame = frame.into_owned();
         frame.push('\n');
@@ -249,6 +274,18 @@ mod tests {
         assert_eq!(
             log_line("actual error without a final newline"),
             "actual error without a final newline"
+        );
+    }
+
+    #[test]
+    fn preserves_ansi_sgr_colors_while_stripping_cursor_and_osc_controls() {
+        assert_eq!(
+            ansi_log_line("\r\x1b[K\x1b[33m[stage-1] \x1b[0m\x1b[92mTest passed.\x1b[0m\r\n"),
+            "\x1b[33m[stage-1] \x1b[0m\x1b[92mTest passed.\x1b[0m\n"
+        );
+        assert_eq!(
+            ansi_log_line("\x1b]9;4;0\x07\x1b[31mError\x1b[0m\r\n"),
+            "\x1b[31mError\x1b[0m\n"
         );
     }
 

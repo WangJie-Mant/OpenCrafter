@@ -1,0 +1,143 @@
+{
+  "ada": {
+    "server": ["ada_language_server"],
+    "tools": [],
+    "setup": "ada",
+    "extension": "AdaCore.ada"
+  },
+  "c": {
+    "server": ["clangd"],
+    "tools": ["cmake@latest", "github:clangd/clangd@latest"],
+    "setup": "vcpkg",
+    "extension": "llvm-vs-code-extensions.vscode-clangd"
+  },
+  "clojure": {
+    "server": ["clojure-lsp"],
+    "tools": [
+      "java@21",
+      "clojure@latest",
+      "github:clojure-lsp/clojure-lsp@latest"
+    ],
+    "extension": "betterthantomorrow.calva"
+  },
+  "cpp": {
+    "server": ["clangd"],
+    "tools": ["cmake@latest", "github:clangd/clangd@latest"],
+    "setup": "vcpkg",
+    "extension": "llvm-vs-code-extensions.vscode-clangd"
+  },
+  "crystal": {
+    "server": ["crystalline"],
+    "tools": ["crystal@latest"],
+    "setup": "crystalline",
+    "extension": "crystal-lang-tools.crystal-lang"
+  },
+  "csharp": {
+    "server": ["csharp-ls"],
+    "tools": ["dotnet@10"],
+    "setup": "dotnet",
+    "extension": "ms-dotnettools.csharp"
+  },
+  "dart": {
+    "server": ["dart", "language-server", "--protocol=lsp"],
+    "tools": ["dart@latest"],
+    "extension": "Dart-Code.dart-code"
+  },
+  "elixir": {
+    "server": ["language_server.sh"],
+    "tools": ["erlang@28", "elixir@latest", "elixir-ls@latest"],
+    "extension": "JakeBecker.elixir-ls"
+  },
+  "gleam": {
+    "server": ["gleam", "lsp"],
+    "tools": ["erlang@28", "gleam@latest"],
+    "extension": "Gleam.gleam"
+  },
+  "go": {
+    "server": ["gopls"],
+    "tools": [],
+    "setup": "go",
+    "extension": "golang.Go"
+  },
+  "haskell": {
+    "server": ["haskell-language-server-wrapper", "--lsp"],
+    "tools": ["stack@latest", "ghcup@latest"],
+    "setup": "haskell",
+    "extension": "haskell.haskell"
+  },
+  "java": {
+    "server": ["jdtls"],
+    "tools": ["java@21", "maven@latest", "python@3.13"],
+    "setup": "jdtls",
+    "extension": "redhat.java"
+  },
+  "javascript": {
+    "server": ["typescript-language-server", "--stdio"],
+    "tools": ["node@24"],
+    "setup": "typescript"
+  },
+  "kotlin": {
+    "server": ["kotlin-language-server"],
+    "tools": [
+      "java@21",
+      "gradle@latest",
+      "github:fwcd/kotlin-language-server@1.3.13"
+    ],
+    "extension": "mathiasfrohlich.Kotlin"
+  },
+  "ocaml": {
+    "server": ["ocamllsp"],
+    "tools": ["opam@latest"],
+    "setup": "ocaml",
+    "extension": "ocamllabs.ocaml-platform"
+  },
+  "odin": {
+    "server": ["ols"],
+    "tools": ["odin@latest", "ols@nightly"],
+    "extension": "sampie180.vscode-odin"
+  },
+  "php": {
+    "server": ["intelephense", "--stdio"],
+    "tools": ["php@latest", "node@24"],
+    "setup": "intelephense",
+    "extension": "bmewburn.vscode-intelephense-client"
+  },
+  "python": {
+    "server": ["pyright-langserver", "--stdio"],
+    "tools": ["uv@latest", "node@24"],
+    "setup": "pyright",
+    "extension": "ms-python.python"
+  },
+  "ruby": {
+    "server": ["ruby-lsp"],
+    "tools": ["ruby@3.4"],
+    "setup": "ruby",
+    "extension": "Shopify.ruby-lsp"
+  },
+  "rust": {
+    "server": ["rust-analyzer"],
+    "tools": ["rust@latest", "rust-analyzer@latest"],
+    "extension": "rust-lang.rust-analyzer"
+  },
+  "scala": {
+    "server": ["metals"],
+    "tools": ["java@21", "scala-cli@latest", "coursier@latest"],
+    "setup": "scala",
+    "extension": "scalameta.metals"
+  },
+  "swift": {
+    "server": ["sourcekit-lsp"],
+    "tools": ["swift@latest"],
+    "extension": "swiftlang.swift-vscode"
+  },
+  "typescript": {
+    "server": ["typescript-language-server", "--stdio"],
+    "tools": ["node@24", "bun@latest"],
+    "setup": "typescript"
+  },
+  "zig": {
+    "server": ["zls"],
+    "tools": ["zig@latest", "zls@latest"],
+    "extension": "ziglang.vscode-zig"
+  }
+}

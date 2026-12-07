@@ -12,7 +12,7 @@ AutoCrafter 是一个独立的本地编程挑战桌面应用。它从 CodeCrafte
 | Windows 10/11 | 安装并启动 [WSL](https://learn.microsoft.com/windows/wsl/install) 的 Linux 发行版。桌面应用使用 WebView2，课程安装和测试使用 WSL。 |
 | Linux | 使用原生工具链。桌面应用需要 WebKitGTK 4.1，保存 API 密钥需要已运行并解锁的 Secret Service。 |
 
-Git、curl 和所选语言的工具链应安装在运行课程的环境。Windows 上，请在 WSL 中安装这些工具，并在同一发行版配置 [GitHub SSH](https://docs.github.com/en/authentication/connecting-to-github-with-ssh)。默认使用 WSL 的默认发行版。课程放在 `\\wsl.localhost\发行版名\…` 时，应用使用该路径对应的发行版；也可以选 Windows 本地盘上的文件夹。首次使用 WSL 前，请先完成发行版的用户初始化。
+运行环境需要 Git 和 curl，应用会在下载课程时配置所选语言的工具链。Windows 上，请在 WSL 中准备 Git、curl 和 [GitHub SSH](https://docs.github.com/en/authentication/connecting-to-github-with-ssh)。默认使用 WSL 的默认发行版。课程放在 `\\wsl.localhost\发行版名\…` 时，应用使用该路径对应的发行版；也可以选 Windows 本地盘上的文件夹。首次使用 WSL 前，请先完成发行版的用户初始化。
 
 ```sh
 npm ci
@@ -66,11 +66,19 @@ API 密钥保存在系统的凭据库中，分别使用 macOS 钥匙串、Window
 
 自动安装支持有公开课程定义、可运行的编译版 starter 和标准 Go tester 的挑战。未发布 tester 或采用其他布局的仓库会显示原因。对于有多个语言的挑战，检查会列出各自可用的 starter，并标出缺少启动脚本、入口文件或工具链定义的语言。
 
-脚本校验下载的提交和 Go 工具链的归档校验和。测试前检查所需工具，并按已有项目清单与锁文件准备依赖。Shell 与 grep 的特殊行为通过 Go overlay 适配，tester 的仓库文件保持原样。Rust、Python、JavaScript 等语言所需的 Cargo、`uv`、Node.js 等系统工具由使用者安装。通过 nvm 配置 Node.js 的开发者可以从已加载 Node.js 的终端启动应用。
+脚本校验下载的提交和 Go 工具链的归档校验和。测试前检查所需工具，并按已有项目清单与锁文件准备依赖。Shell 与 grep 的特殊行为通过 Go overlay 适配，tester 的仓库文件保持原样。
 
 左侧可浏览基础关卡和扩展。选择关卡后编辑入口文件，或者用 **+** 在入口所在的目录创建源码文件。**Run tests** 会保存编辑、编译官方 tester，并运行当前关卡和前置关卡。左下角可以打开当前课程的源码目录。进度存放在下载目录的 `.build/<课程>-<语言>-progress.json`，已有的 Redis Go 源码和进度会自动复用。
 
 切换关卡时，左侧更新为该关的教程，右侧继续编辑当前文件，保留未保存的修改。
+
+下载课程时，AutoCrafter 会检查所选语言的运行时和语言服务器，并把缺失的工具安装到下载目录的 `.tools/`。已下载的课程可以通过 **配置环境** 重试。语言服务器提供自动补全、悬停文档、参数提示、诊断和 **F12** 跳转，具体功能取决于服务器。跨文件跳转支持编辑器文件标签所列的源码。
+
+受支持的语言、启动命令和安装配方见 [toolchains.json](catalog/toolchains.json)。macOS 和 Linux 使用本地工具链，Windows 在课程所用的 WSL 发行版里安装和运行工具。系统编译器、原生库或特定平台的发行包缺失时，下载的课程仍可打开，配置日志会显示失败原因。
+
+AutoCrafter 的安装包只含扩展 ID 和获取逻辑。配置课程语言时，应用优先复用本机 VS Code 已安装的扩展，其余扩展通过 CLI 安装到下载目录的专用配置。缺少 VS Code 或 CLI 安装失败时，应用会从 [Open VSX](https://open-vsx.org/) 获取并校验对应平台的 VSIX。rust-analyzer 还可回退到 [官方 GitHub Releases](https://github.com/rust-lang/rust-analyzer/releases)。扩展包只缓存在下载目录的 `.tools/vscode/`，安装 VS Code 后可以从课程管理选择 **在 VS Code 打开**，直接安装缓存的包。AutoCrafter 编辑器始终通过独立的语言服务器提供 LSP 功能。
+
+同一课程下载目录内，使用相同扩展 ID 的课程共享扩展、缓存和专用 VS Code 配置。移除课程时，可以勾选清理已无其他课程使用的应用安装扩展及缓存。个人 VS Code 扩展和缺少安装来源记录的旧扩展会保留。JavaScript 和 TypeScript 复用 VS Code 内置的语言支持。[VS Code CLI 文档](https://code.visualstudio.com/docs/configure/command-line)
 
 ## 终端与打包
 
@@ -93,7 +101,7 @@ AUTOCRAFTER_WORKSPACE="$PWD/courses" \
 
 - [catalog/catalog.json](catalog/catalog.json) 提供离线可用的初始课程。使用 `npm run catalog:generate` 按 [catalog/sources.json](catalog/sources.json) 重新生成它。
 - [src-tauri/src/upstream.rs](src-tauri/src/upstream.rs) 读取官方 GitHub 目录，在工作区的 `.autocrafter/` 保存检查结果。
-- [scripts/setup-course.sh](scripts/setup-course.sh) 下载固定提交并准备 starter。[scripts/course-tools.sh](scripts/course-tools.sh) 检查工具链并准备项目依赖。
+- [scripts/setup-course.sh](scripts/setup-course.sh) 下载固定提交并准备 starter。[scripts/setup-environment.sh](scripts/setup-environment.sh) 配置工具链和语言服务器。[scripts/course-tools.sh](scripts/course-tools.sh) 加载工作区环境并准备项目依赖。
 - [scripts/run-course.sh](scripts/run-course.sh) 构建并运行官方 tester。
 - [src-tauri/](src-tauri/) 提供工作区文件读写、测试输出和进度保存。[src/](src/) 提供桌面界面。
 - [go-learning/](go-learning/README.md) 包含独立的 Go 语法练习，可用 `go test` 运行。
