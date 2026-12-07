@@ -133,7 +133,7 @@ fn latest_index() -> Result<Vec<Listing>, String> {
             return Ok(courses);
         }
     }
-    Err("GitHub returned more repository pages than AutoCrafter can index.".into())
+    Err("GitHub returned more repository pages than OpenCrafter can index.".into())
 }
 
 fn cache_path(workspace: &Workspace) -> PathBuf {
@@ -522,7 +522,7 @@ fn inspect(id: &str, previous: Option<&Course>) -> Result<Course, String> {
 }
 
 fn manifests(root: &Path) -> PathBuf {
-    root.join(".autocrafter").join("catalog")
+    root.join(".opencrafter").join("catalog")
 }
 
 fn valid_manifest(course: &Course) -> bool {
@@ -730,7 +730,7 @@ stages:
     fn discovers_and_runs_public_go_starters() {
         let listings = latest_index().unwrap();
         let temp = tempfile::Builder::new()
-            .prefix("autocrafter integration ")
+            .prefix("opencrafter integration ")
             .tempdir()
             .unwrap();
         let root = temp.path().canonicalize().unwrap();
@@ -767,7 +767,7 @@ stages:
                     &language.id,
                     &language.entry,
                 ])
-                .env("AUTOCRAFTER_UPSTREAM_DIR", &upstream);
+                .env("OPENCRAFTER_UPSTREAM_DIR", &upstream);
             assert!(setup.status().unwrap().success(), "{id} setup");
             assert!(profile.ready(&root));
             let entry = profile.directory(&root).join(&language.entry);
@@ -815,8 +815,8 @@ func main() {
                 .arg("../scripts/run-course.sh")
                 .arg(&root)
                 .args([course.tester.as_str(), &profile.id, "", &cases.to_string()])
-                .env("AUTOCRAFTER_UPSTREAM_DIR", &upstream)
-                .env("AUTOCRAFTER_TESTER_REVISION", &course.tester_revision)
+                .env("OPENCRAFTER_UPSTREAM_DIR", &upstream)
+                .env("OPENCRAFTER_TESTER_REVISION", &course.tester_revision)
                 .output()
                 .unwrap();
             let stdout = String::from_utf8_lossy(&output.stdout);

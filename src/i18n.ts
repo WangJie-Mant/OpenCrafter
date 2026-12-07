@@ -1,26 +1,45 @@
-export const UI_LANGUAGES = [
+import type {
+  CourseLanguagePreference,
+  DownloadMethod,
+  ThemePreference,
+  TranslationApiKind,
+  TranslationMode,
+  UiLanguage,
+} from './types.ts';
+
+export const UI_LANGUAGES: readonly { id: UiLanguage; label: string }[] = [
   { id: 'en', label: 'English' },
   { id: 'zh-CN', label: '简体中文' },
 ];
 
-export const THEMES = [
+export const THEMES: readonly { id: ThemePreference; labelKey: string }[] = [
   { id: 'dark', labelKey: 'settings.themeDark' },
   { id: 'light', labelKey: 'settings.themeLight' },
   { id: 'system', labelKey: 'settings.themeSystem' },
 ];
 
-export const DOWNLOAD_METHODS = [
+export const DOWNLOAD_METHODS: readonly {
+  id: DownloadMethod;
+  labelKey: string;
+}[] = [
   { id: 'ssh', labelKey: 'settings.downloadSsh' },
   { id: 'https', labelKey: 'settings.downloadHttps' },
 ];
 
-export const TRANSLATION_MODES = [
+export const TRANSLATION_MODES: readonly {
+  id: TranslationMode;
+  labelKey: string;
+}[] = [
   { id: 'off', labelKey: 'settings.translationModeOff' },
   { id: 'llm', labelKey: 'settings.translationModeLlm' },
   { id: 'api', labelKey: 'settings.translationModeApi' },
 ];
 
-export const TRANSLATION_API_TYPES = [
+export const TRANSLATION_API_TYPES: readonly {
+  id: TranslationApiKind;
+  labelKey: string;
+  endpoint: string;
+}[] = [
   {
     id: 'googleTranslate',
     labelKey: 'llm.googleType',
@@ -33,7 +52,7 @@ export const TRANSLATION_API_TYPES = [
   },
 ];
 
-const MESSAGES = {
+const MESSAGES: Record<UiLanguage, Record<string, string>> = {
   en: {
     'topbar.toggleSidebar': 'Toggle sidebar',
     'topbar.courseLabel': 'Select course',
@@ -260,7 +279,7 @@ const MESSAGES = {
     'manager.vscodeCached':
       '{extension} is cached as VSIX for installation in VS Code.',
     'manager.removeVscode':
-      ' Also remove VS Code extensions installed by AutoCrafter when no downloaded course still uses them',
+      ' Also remove VS Code extensions installed by OpenCrafter when no downloaded course still uses them',
     'manager.confirm': 'Confirm',
     'manager.cancel': 'Cancel',
     'manager.removeAll': 'Remove all',
@@ -515,7 +534,7 @@ const MESSAGES = {
     'manager.vscodeLanguageSupport': '配置环境时准备 VS Code 扩展 {extension}',
     'manager.vscodeCached': '{extension} 的 VSIX 已缓存，可在 VS Code 中安装。',
     'manager.removeVscode':
-      ' 同时移除由 AutoCrafter 安装且其他已下载课程未使用的 VS Code 扩展',
+      ' 同时移除由 OpenCrafter 安装且其他已下载课程未使用的 VS Code 扩展',
     'manager.confirm': '确认移除',
     'manager.cancel': '取消',
     'manager.removeAll': '移除全部语言',
@@ -553,23 +572,34 @@ const MESSAGES = {
   },
 };
 
-export function messageKeys(lang) {
+export function messageKeys(lang: string | null | undefined): string[] {
   return Object.keys(MESSAGES[normalizeUiLanguage(lang)] ?? {}).sort();
 }
 
-export function normalizeUiLanguage(value) {
+export function normalizeUiLanguage(
+  value: string | null | undefined,
+): UiLanguage {
   return value === 'zh-CN' ? 'zh-CN' : 'en';
 }
 
-export function normalizeCourseLanguage(value) {
-  return UI_LANGUAGES.some(({ id }) => id === value) ? value : 'interface';
+export function normalizeCourseLanguage(
+  value: string | null | undefined,
+): CourseLanguagePreference {
+  return value === 'en' || value === 'zh-CN' ? value : 'interface';
 }
 
-export function resolveCourseLanguage(preference, uiLanguage) {
+export function resolveCourseLanguage(
+  preference: CourseLanguagePreference,
+  uiLanguage: UiLanguage,
+): UiLanguage {
   return preference === 'interface' ? uiLanguage : preference;
 }
 
-export function translate(lang, key, params = {}) {
+export function translate(
+  lang: string | null | undefined,
+  key: string,
+  params: Record<string, string | number> = {},
+): string {
   const dict = MESSAGES[normalizeUiLanguage(lang)] ?? MESSAGES.en;
   let text = dict[key] ?? MESSAGES.en[key] ?? key;
   for (const [paramKey, paramValue] of Object.entries(params)) {

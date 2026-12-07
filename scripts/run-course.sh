@@ -26,7 +26,7 @@ if [ ! -t 2 ]; then
   export CARGO_TERM_PROGRESS_WHEN=never
 fi
 
-upstream=${AUTOCRAFTER_UPSTREAM_DIR:-"$workspace/upstream"}
+upstream=${OPENCRAFTER_UPSTREAM_DIR:-"$workspace/upstream"}
 export TESTER_DIR="$upstream/$tester_repo"
 export CODECRAFTERS_REPOSITORY_DIR="$workspace/$profile"
 export CODECRAFTERS_TEST_CASES_JSON="$cases"
@@ -34,9 +34,9 @@ if [ ! -f "$TESTER_DIR/go.mod" ] || [ ! -f "$TESTER_DIR/cmd/tester/main.go" ]; t
   printf 'Missing standard Go tester in %s. Download this workspace first.\n' "$TESTER_DIR" >&2
   exit 1
 fi
-if [ -n "${AUTOCRAFTER_TESTER_REVISION:-}" ] &&
+if [ -n "${OPENCRAFTER_TESTER_REVISION:-}" ] &&
   { [ ! -e "$TESTER_DIR/.git" ] ||
-    [ "$(git -C "$TESTER_DIR" rev-parse HEAD)" != "$AUTOCRAFTER_TESTER_REVISION" ] ||
+    [ "$(git -C "$TESTER_DIR" rev-parse HEAD)" != "$OPENCRAFTER_TESTER_REVISION" ] ||
     ! git -C "$TESTER_DIR" diff --quiet HEAD --; }; then
   printf 'Tester checkout %s differs from the pinned source.\n' "$TESTER_DIR" >&2
   exit 1
@@ -71,7 +71,7 @@ printf 'Building %s…\n' "$tester_repo"
   cd "$TESTER_DIR"
   case "$tester_repo" in
     shell-tester|grep-tester)
-      overlay=$(mktemp -d /tmp/autocrafter-tester-overlay.XXXXXX)
+      overlay=$(mktemp -d /tmp/opencrafter-tester-overlay.XXXXXX)
       trap 'rm -rf "$overlay"' EXIT
       if [ "$tester_repo" = shell-tester ]; then
         # Pass paths as separate arguments even when the workspace contains spaces.
@@ -103,7 +103,7 @@ import (
 )
 
 func RelocateSystemGrep(harness *test_case_harness.TestCaseHarness) {
-    dir, err := os.MkdirTemp("", "autocrafter-grep-path-")
+    dir, err := os.MkdirTemp("", "opencrafter-grep-path-")
     if err != nil { panic(err) }
     previous := os.Getenv("PATH")
     harness.RegisterTeardownFunc(func() {
@@ -130,7 +130,7 @@ case "$profile" in
     target="/tmp/codecrafters-build-$profile"
     if [ "$profile" = shell-rust ]; then
       target="$workspace/.build/shell-rust-target"
-      export AUTOCRAFTER_SHELL_RUST_BIN="$target/release/codecrafters-shell"
+      export OPENCRAFTER_SHELL_RUST_BIN="$target/release/codecrafters-shell"
     fi
     if [ -f Cargo.toml ]; then
       if [ -f Cargo.lock ]; then

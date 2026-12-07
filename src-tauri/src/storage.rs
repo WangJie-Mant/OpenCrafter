@@ -28,7 +28,7 @@ fn legacy_entries(root: &Path, builtins: &[Course]) -> Result<Vec<String>, Strin
         "upstream",
         ".tools",
         ".build",
-        ".autocrafter",
+        ".opencrafter",
         ".removed-courses",
     ] {
         if real_directory(&root.join(name))? {
@@ -87,7 +87,7 @@ mod tests {
 
     #[test]
     fn macos_courses_are_beside_the_application_bundle() {
-        let executable = Path::new("/Applications/AutoCrafter.app/Contents/MacOS/autocrafter");
+        let executable = Path::new("/Applications/OpenCrafter.app/Contents/MacOS/opencrafter");
         assert_eq!(
             install_courses(executable),
             Path::new("/Applications/courses")

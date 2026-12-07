@@ -14,7 +14,7 @@ const CONNECTIVITY_SSH_REPO: &str = "git@github.com:codecrafters-io/build-your-o
 static CLIENT: LazyLock<Result<Client, reqwest::Error>> = LazyLock::new(|| {
     Client::builder()
         .https_only(true)
-        .user_agent("AutoCrafter")
+        .user_agent("OpenCrafter")
         .connect_timeout(Duration::from_secs(8))
         .redirect(Policy::none())
         .build()

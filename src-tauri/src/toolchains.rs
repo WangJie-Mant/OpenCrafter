@@ -466,7 +466,7 @@ exec "$@"
         shell
             .arg("-c")
             .arg(format!("{COURSE_TOOLS}\n{launcher}"))
-            .arg("autocrafter-vscode")
+            .arg("opencrafter-vscode")
             .arg(shell_root)
             .arg(&profile.language.id)
             .arg(code.get_program())

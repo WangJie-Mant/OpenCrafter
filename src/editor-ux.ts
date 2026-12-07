@@ -1,4 +1,17 @@
-import { countColumn, EditorSelection } from '@codemirror/state';
+import type {
+  Completion,
+  CompletionContext,
+  CompletionResult,
+  CompletionSource,
+} from '@codemirror/autocomplete';
+import {
+  countColumn,
+  EditorSelection,
+  type ChangeSpec,
+  type EditorState,
+  type Transaction,
+} from '@codemirror/state';
+import type { EditorView, Rect } from '@codemirror/view';
 
 export const EDITOR_TAB_SIZE = 4;
 export const EDITOR_INDENT_UNIT = ' '.repeat(EDITOR_TAB_SIZE);
@@ -12,7 +25,17 @@ const MAX_NARROW_INFO_WIDTH = 360;
 const MAX_SIDE_INFO_HEIGHT = 220;
 const MAX_NARROW_INFO_HEIGHT = 180;
 
-export function computeTooltipSpace(editorRect, viewport, pad = 8) {
+export interface TooltipSpaceResult {
+  space: Rect;
+  maxWidth: number;
+  maxHeight: number;
+}
+
+export function computeTooltipSpace(
+  editorRect: Pick<Rect, 'top' | 'left' | 'right' | 'bottom'>,
+  viewport: { width: number; height: number },
+  pad = 8,
+): TooltipSpaceResult {
   const winTop = pad;
   const winLeft = pad;
   const winRight = Math.max(winLeft + MIN_TOOLTIP_WIDTH, viewport.width - pad);
@@ -48,7 +71,7 @@ export function computeTooltipSpace(editorRect, viewport, pad = 8) {
   };
 }
 
-export function createEditorTooltipSpace() {
+export function createEditorTooltipSpace(): (view: EditorView) => Rect {
   let lastWidth = 0;
   let lastHeight = 0;
   return (view) => {
@@ -69,16 +92,20 @@ export function createEditorTooltipSpace() {
 }
 
 export function positionCompletionInfo(
-  view,
-  list,
-  option,
-  info,
-  space,
-  tooltip,
-) {
-  const rtl = view?.textDirection === 1;
-  const scaleX = (list.right - list.left) / (tooltip.offsetWidth || 1) || 1;
-  const scaleY = (list.bottom - list.top) / (tooltip.offsetHeight || 1) || 1;
+  view: Pick<EditorView, 'textDirection'>,
+  list: Rect,
+  option: Rect,
+  info: Rect,
+  space: Rect,
+  tooltip?: Pick<HTMLElement, 'offsetWidth' | 'offsetHeight'>,
+): { style: string; class: string } {
+  const rtl = (view?.textDirection as number | undefined) === 1;
+  const scaleX = tooltip?.offsetWidth
+    ? (list.right - list.left) / tooltip.offsetWidth || 1
+    : 1;
+  const scaleY = tooltip?.offsetHeight
+    ? (list.bottom - list.top) / tooltip.offsetHeight || 1
+    : 1;
   const spaceLeft = Math.max(0, list.left - space.left - 6);
   const spaceRight = Math.max(0, space.right - list.right - 6);
   const infoWidth = Math.max(0, info.right - info.left);
@@ -136,7 +163,7 @@ export function positionCompletionInfo(
   };
 }
 
-export function matchesSubsequence(candidate, query) {
+export function matchesSubsequence(candidate: string, query: string): boolean {
   if (!query) return true;
   if (!candidate || query.length > candidate.length) return false;
   let qi = 0;
@@ -148,7 +175,10 @@ export function matchesSubsequence(candidate, query) {
   return qi === query.length;
 }
 
-export function createIncompleteValidFor(options, initialPrefix = '') {
+export function createIncompleteValidFor(
+  options: readonly Pick<Completion, 'label' | 'displayLabel'>[],
+  initialPrefix = '',
+): (text: string) => boolean {
   const candidates = options.map((option) =>
     String(option.label ?? option.displayLabel ?? '').toLowerCase(),
   );
@@ -165,8 +195,12 @@ export function createIncompleteValidFor(options, initialPrefix = '') {
   };
 }
 
-export function wrapLspCompletionSource(source) {
-  return async (context) => {
+export function wrapLspCompletionSource(
+  source: CompletionSource,
+): CompletionSource {
+  return async (
+    context: CompletionContext,
+  ): Promise<CompletionResult | null> => {
     const result = await source(context);
     if (!result || result.validFor || !result.options?.length) return result;
     const initialPrefix = context.state.sliceDoc(result.from, context.pos);
@@ -178,17 +212,17 @@ export function wrapLspCompletionSource(source) {
 }
 
 export function truncateDomFragment(
-  fragment,
+  fragment: DocumentFragment,
   maxChars = DEFAULT_MAX_DOC_CHARS,
-) {
+): boolean {
   let remaining = maxChars;
   let truncated = false;
 
-  function prune(node) {
+  function prune(node: Node): void {
     const children = Array.from(node.childNodes);
     for (const child of children) {
       if (truncated) {
-        child.remove();
+        node.removeChild(child);
         continue;
       }
       if (child.nodeType === 3) {
@@ -214,13 +248,21 @@ export function truncateDomFragment(
   return truncated;
 }
 
-export function createMessageBatcher(sendBatch, onError = () => {}) {
-  let queue = [];
+export interface MessageBatcher {
+  send(message: string): void;
+  close(): void;
+}
+
+export function createMessageBatcher(
+  sendBatch: (messages: string[]) => Promise<void>,
+  onError: (error: unknown) => void = () => {},
+): MessageBatcher {
+  let queue: string[] = [];
   let scheduled = false;
   let sending = false;
   let closed = false;
 
-  async function flush() {
+  async function flush(): Promise<void> {
     if (sending || closed) return;
     sending = true;
     try {
@@ -262,8 +304,8 @@ export function createMessageBatcher(sendBatch, onError = () => {}) {
   };
 }
 
-function selectedLineNumbers(state) {
-  const lines = new Set();
+function selectedLineNumbers(state: EditorState): number[] {
+  const lines = new Set<number>();
   for (const range of state.selection.ranges) {
     const startLine = state.doc.lineAt(range.from).number;
     const endPos =
@@ -280,13 +322,18 @@ function selectedLineNumbers(state) {
   return Array.from(lines).sort((a, b) => a - b);
 }
 
-export function indentWithSpaces({ state, dispatch }) {
+export interface CommandTarget {
+  state: EditorState;
+  dispatch(tr: Transaction): void;
+}
+
+export function indentWithSpaces({ state, dispatch }: CommandTarget): boolean {
   if (state.readOnly) return true;
   const tabSize = state.tabSize || EDITOR_TAB_SIZE;
   const hasSelection = state.selection.ranges.some((range) => !range.empty);
 
   if (hasSelection) {
-    const changes = selectedLineNumbers(state).map((number) => ({
+    const changes: ChangeSpec[] = selectedLineNumbers(state).map((number) => ({
       from: state.doc.line(number).from,
       insert: EDITOR_INDENT_UNIT,
     }));
@@ -322,10 +369,10 @@ export function indentWithSpaces({ state, dispatch }) {
   return true;
 }
 
-export function outdentWithSpaces({ state, dispatch }) {
+export function outdentWithSpaces({ state, dispatch }: CommandTarget): boolean {
   if (state.readOnly) return true;
   const tabSize = state.tabSize || EDITOR_TAB_SIZE;
-  const changes = [];
+  const changes: ChangeSpec[] = [];
 
   for (const number of selectedLineNumbers(state)) {
     const line = state.doc.line(number);

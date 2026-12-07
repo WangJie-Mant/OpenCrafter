@@ -1,4 +1,53 @@
 import { invoke } from '@tauri-apps/api/core';
+import type {
+  DocumentTranslationSelection,
+  LlmProviderDraft,
+  LlmProviderSummary,
+  LlmSettingsResponse,
+  TranslationApiKind,
+  TranslatorFn,
+} from './types.ts';
+
+interface StatusMessage {
+  key: string;
+  params?: Record<string, string | number>;
+}
+
+export interface ModelComboboxState {
+  models?: string[];
+  value?: string;
+  disabled?: boolean;
+  placeholder?: string;
+}
+
+export interface ModelCombobox {
+  setState(state: ModelComboboxState): void;
+  getValue(): string;
+  close(): void;
+}
+
+export interface TranslateApiConfigInput {
+  protocol: TranslationApiKind;
+  name: string;
+  endpoint: string;
+  appId: string;
+  secret: string;
+}
+
+export interface LlmSettingsController {
+  refresh(): void;
+  getConfig(): LlmSettingsResponse;
+  getLlmProviders(): LlmProviderSummary[];
+  close(): void;
+  load(): Promise<void>;
+  saveTranslationUsage(
+    selection: DocumentTranslationSelection | null,
+  ): Promise<LlmSettingsResponse>;
+  saveTranslateApiConfig(
+    input: TranslateApiConfigInput,
+  ): Promise<LlmSettingsResponse>;
+  fetchModelsForProvider(providerId: string): Promise<string[]>;
+}
 
 const DEFAULT_OPENAI_ENDPOINT = 'https://api.openai.com/v1';
 
@@ -63,7 +112,10 @@ const ICON_SEARCH = `
   </svg>
 `;
 
-export function createModelCombobox(container, { t, onChange }) {
+export function createModelCombobox(
+  container: HTMLElement,
+  { t, onChange }: { t: TranslatorFn; onChange: (value: string) => void },
+): ModelCombobox {
   container.innerHTML = `
     <div class="model-combobox">
       <div class="model-combobox-input-wrap">
@@ -74,19 +126,23 @@ export function createModelCombobox(container, { t, onChange }) {
     </div>
   `;
 
-  const root = container.querySelector('.model-combobox');
-  const input = container.querySelector('.model-combobox-input');
-  const toggle = container.querySelector('.model-combobox-toggle');
-  const menu = container.querySelector('.model-combobox-menu');
+  const root = container.querySelector<HTMLElement>('.model-combobox')!;
+  const input = container.querySelector<HTMLInputElement>(
+    '.model-combobox-input',
+  )!;
+  const toggle = container.querySelector<HTMLButtonElement>(
+    '.model-combobox-toggle',
+  )!;
+  const menu = container.querySelector<HTMLElement>('.model-combobox-menu')!;
 
-  let models = [];
+  let models: string[] = [];
   let value = '';
   let filtering = false;
   let open = false;
   let activeIndex = -1;
   let disabled = false;
 
-  function filteredItems() {
+  function filteredItems(): { matches: string[]; custom: string } {
     const query = filtering ? input.value.trim().toLowerCase() : '';
     const matches = query
       ? models.filter((model) => model.toLowerCase().includes(query))
@@ -96,7 +152,7 @@ export function createModelCombobox(container, { t, onChange }) {
     return { matches, custom: raw && !hasExact ? raw : '' };
   }
 
-  function setOpen(next) {
+  function setOpen(next: boolean): void {
     if (disabled && next) return;
     open = next;
     menu.hidden = !open;
@@ -118,7 +174,7 @@ export function createModelCombobox(container, { t, onChange }) {
     }
   }
 
-  function selectValue(next) {
+  function selectValue(next: string): void {
     value = next;
     input.value = next;
     filtering = false;
@@ -126,9 +182,9 @@ export function createModelCombobox(container, { t, onChange }) {
     onChange(next);
   }
 
-  function renderMenu() {
+  function renderMenu(): void {
     const { matches, custom } = filteredItems();
-    const nodes = [];
+    const nodes: HTMLButtonElement[] = [];
 
     for (const model of matches) {
       const btn = document.createElement('button');
@@ -185,8 +241,10 @@ export function createModelCombobox(container, { t, onChange }) {
     highlightActive();
   }
 
-  function highlightActive() {
-    const options = [...menu.querySelectorAll('.model-combobox-option')];
+  function highlightActive(): void {
+    const options = [
+      ...menu.querySelectorAll<HTMLButtonElement>('.model-combobox-option'),
+    ];
     options.forEach((option, index) => {
       option.classList.toggle('is-active', index === activeIndex);
     });
@@ -221,7 +279,9 @@ export function createModelCombobox(container, { t, onChange }) {
         filtering = false;
         setOpen(true);
       }
-      const options = [...menu.querySelectorAll('.model-combobox-option')];
+      const options = [
+        ...menu.querySelectorAll<HTMLButtonElement>('.model-combobox-option'),
+      ];
       if (!options.length) return;
       event.preventDefault();
       const delta = event.key === 'ArrowDown' ? 1 : -1;
@@ -235,10 +295,13 @@ export function createModelCombobox(container, { t, onChange }) {
       return;
     }
     if (event.key === 'Enter' && open && activeIndex >= 0) {
-      const options = [...menu.querySelectorAll('.model-combobox-option')];
-      if (options[activeIndex]) {
+      const options = [
+        ...menu.querySelectorAll<HTMLButtonElement>('.model-combobox-option'),
+      ];
+      const chosen = options[activeIndex]?.dataset.value;
+      if (chosen !== undefined) {
         event.preventDefault();
-        selectValue(options[activeIndex].dataset.value);
+        selectValue(chosen);
       }
     }
   });
@@ -252,7 +315,7 @@ export function createModelCombobox(container, { t, onChange }) {
   });
 
   document.addEventListener('pointerdown', (event) => {
-    if (open && !root.contains(event.target)) {
+    if (open && event.target instanceof Node && !root.contains(event.target)) {
       setOpen(false);
     }
   });
@@ -383,29 +446,42 @@ const template = `
   </div>
 `;
 
-export function createLlmSettings(container, { t, onConfig }) {
+export function createLlmSettings(
+  container: HTMLElement,
+  {
+    t,
+    onConfig,
+  }: {
+    t: TranslatorFn;
+    onConfig: (config: LlmSettingsResponse) => void;
+  },
+): LlmSettingsController {
   container.innerHTML = template;
-  const node = (id) => container.querySelector(`#llm-${id}`);
-  const form = node('provider-form');
+  const node = <T extends HTMLElement = HTMLElement>(id: string): T =>
+    container.querySelector<T>(`#llm-${id}`)!;
+  const form = node<HTMLFormElement>('provider-form');
 
-  let config = { providers: [], documentTranslation: null };
+  let config: LlmSettingsResponse = {
+    providers: [],
+    documentTranslation: null,
+  };
   let editing = false;
-  let draftId = null;
-  let discoveredModels = [];
+  let draftId: string | null = null;
+  let discoveredModels: string[] = [];
   let modelFilter = '';
   let pickedTranslationModel = '';
   let secretVisible = false;
   let busy = false;
   let confirmRemove = false;
-  let listMessage = null;
+  let listMessage: StatusMessage | null = null;
   let listError = '';
-  let editorMessage = null;
+  let editorMessage: StatusMessage | null = null;
   let editorError = '';
 
-  const llmProviders = () =>
+  const llmProviders = (): LlmProviderSummary[] =>
     config.providers.filter((provider) => provider.protocol === 'openAiChat');
 
-  function renderProviderList() {
+  function renderProviderList(): void {
     const providers = llmProviders();
     const hasProviders = providers.length > 0;
     node('add').hidden = !hasProviders;
@@ -437,7 +513,7 @@ export function createLlmSettings(container, { t, onConfig }) {
         editBtn.type = 'button';
         editBtn.className = 'ghost-btn btn-with-icon llm-edit-btn';
         editBtn.innerHTML = `${ICON_EDIT}<span></span>`;
-        editBtn.querySelector('span').textContent = t('llm.edit');
+        editBtn.querySelector('span')!.textContent = t('llm.edit');
         editBtn.disabled = busy;
         editBtn.addEventListener('click', (event) => {
           event.stopPropagation();
@@ -471,8 +547,11 @@ export function createLlmSettings(container, { t, onConfig }) {
 
     const searchWrap = node('models-search-wrap');
     searchWrap.hidden = discoveredModels.length <= 6;
-    node('models-filter').placeholder = t('llm.filterModels');
-    node('models-filter').setAttribute('aria-label', t('llm.filterModels'));
+    node<HTMLInputElement>('models-filter').placeholder = t('llm.filterModels');
+    node<HTMLInputElement>('models-filter').setAttribute(
+      'aria-label',
+      t('llm.filterModels'),
+    );
 
     const listEl = node('models-list');
     if (!discoveredModels.length) {
@@ -561,9 +640,9 @@ export function createLlmSettings(container, { t, onConfig }) {
     node('remove-cancel').textContent = t('llm.cancel');
 
     node('name-label').textContent = t('llm.name');
-    node('name').placeholder = t('llm.namePlaceholder');
+    node<HTMLInputElement>('name').placeholder = t('llm.namePlaceholder');
     node('endpoint-label').textContent = t('llm.endpoint');
-    node('endpoint').placeholder = DEFAULT_OPENAI_ENDPOINT;
+    node<HTMLInputElement>('endpoint').placeholder = DEFAULT_OPENAI_ENDPOINT;
     node('secret-label').textContent = t('llm.secret');
     node('clear-secret-label').textContent = t('llm.clearSecret');
     node('cancel').textContent = t('llm.cancel');
@@ -575,11 +654,12 @@ export function createLlmSettings(container, { t, onConfig }) {
     node('secret-saved').hidden = !hasSavedKey;
     node('secret-saved').textContent = t('llm.keySaved');
     node('clear-wrapper').hidden = !hasSavedKey;
-    node('secret').required = false;
-    node('secret').placeholder = t(
+    const secretInput = node<HTMLInputElement>('secret');
+    secretInput.required = false;
+    secretInput.placeholder = t(
       hasSavedKey ? 'llm.keepSecret' : 'llm.optionalSecret',
     );
-    node('secret').type = secretVisible ? 'text' : 'password';
+    secretInput.type = secretVisible ? 'text' : 'password';
     node('toggle-secret').innerHTML = secretVisible ? ICON_EYE_OFF : ICON_EYE;
     node('toggle-secret').setAttribute('aria-pressed', String(secretVisible));
     node('toggle-secret').setAttribute(
@@ -610,7 +690,7 @@ export function createLlmSettings(container, { t, onConfig }) {
     editorError = '';
   }
 
-  function openEditor(provider = null) {
+  function openEditor(provider: LlmProviderSummary | null = null): void {
     closeEditor();
     editing = true;
     draftId = provider?.id ?? null;
@@ -619,42 +699,49 @@ export function createLlmSettings(container, { t, onConfig }) {
       provider && config.documentTranslation?.providerId === provider.id
         ? (config.documentTranslation.model ?? '')
         : '';
-    node('name').value = provider?.name ?? '';
-    node('endpoint').value = provider?.endpoint ?? DEFAULT_OPENAI_ENDPOINT;
-    node('models-filter').value = '';
+    node<HTMLInputElement>('name').value = provider?.name ?? '';
+    node<HTMLInputElement>('endpoint').value =
+      provider?.endpoint ?? DEFAULT_OPENAI_ENDPOINT;
+    node<HTMLInputElement>('models-filter').value = '';
     listMessage = null;
     listError = '';
     refresh();
-    node('name').focus();
+    node<HTMLInputElement>('name').focus();
   }
 
-  function setConfig(next) {
+  function setConfig(next: LlmSettingsResponse): void {
     config = next;
     onConfig(next);
     refresh();
   }
 
-  function buildDraft() {
+  function buildDraft(): LlmProviderDraft {
     return {
       id: draftId,
-      name: node('name').value.trim(),
+      name: node<HTMLInputElement>('name').value.trim(),
       protocol: 'openAiChat',
-      endpoint: node('endpoint').value.trim(),
+      endpoint: node<HTMLInputElement>('endpoint').value.trim(),
       appId: null,
-      secret: node('secret').value || null,
-      clearSecret: node('clear-secret').checked,
+      secret: node<HTMLInputElement>('secret').value || null,
+      clearSecret: node<HTMLInputElement>('clear-secret').checked,
       models: discoveredModels,
     };
   }
 
-  function setBusy(value) {
+  function setBusy(value: boolean): void {
     busy = value;
-    for (const control of container.querySelectorAll('button, input, select')) {
+    for (const control of container.querySelectorAll<
+      HTMLButtonElement | HTMLInputElement | HTMLSelectElement
+    >('button, input, select')) {
       control.disabled = value;
     }
   }
 
-  async function operate(action, statusKey = '', target = 'editor') {
+  async function operate(
+    action: () => Promise<void>,
+    statusKey = '',
+    target: 'editor' | 'list' = 'editor',
+  ): Promise<void> {
     if (busy) return;
     setBusy(true);
     if (target === 'editor') {
@@ -705,19 +792,19 @@ export function createLlmSettings(container, { t, onConfig }) {
     refresh();
   });
 
-  node('models-filter').addEventListener('input', (event) => {
-    modelFilter = event.target.value;
+  node<HTMLInputElement>('models-filter').addEventListener('input', (event) => {
+    modelFilter = (event.target as HTMLInputElement).value;
     renderModelsSection();
   });
 
   node('fetch-models').addEventListener('click', () => {
-    if (!node('endpoint').reportValidity()) return;
+    if (!node<HTMLInputElement>('endpoint').reportValidity()) return;
     void operate(async () => {
-      discoveredModels = await invoke('fetch_llm_models', {
+      discoveredModels = await invoke<string[]>('fetch_llm_models', {
         draft: buildDraft(),
       });
       modelFilter = '';
-      node('models-filter').value = '';
+      node<HTMLInputElement>('models-filter').value = '';
       if (
         pickedTranslationModel &&
         !discoveredModels.includes(pickedTranslationModel)
@@ -739,12 +826,14 @@ export function createLlmSettings(container, { t, onConfig }) {
     const previousIds = new Set(config.providers.map(({ id }) => id));
 
     void operate(async () => {
-      let next = await invoke('save_llm_provider', { draft: currentDraft });
+      let next = await invoke<LlmSettingsResponse>('save_llm_provider', {
+        draft: currentDraft,
+      });
       const savedProvider = wasNew
         ? next.providers.find(({ id }) => !previousIds.has(id))
         : next.providers.find(({ id }) => id === currentDraft.id);
       if (savedProvider && chosenModel) {
-        next = await invoke('set_document_translation', {
+        next = await invoke<LlmSettingsResponse>('set_document_translation', {
           selection: {
             providerId: savedProvider.id,
             model: chosenModel,
@@ -765,7 +854,9 @@ export function createLlmSettings(container, { t, onConfig }) {
     }
     const id = draftId;
     void operate(async () => {
-      const next = await invoke('remove_llm_provider', { id });
+      const next = await invoke<LlmSettingsResponse>('remove_llm_provider', {
+        id,
+      });
       closeEditor();
       listMessage = { key: 'llm.providerRemoved' };
       setConfig(next);
@@ -791,13 +882,17 @@ export function createLlmSettings(container, { t, onConfig }) {
     },
     async load() {
       await operate(
-        async () => setConfig(await invoke('llm_settings')),
+        async () =>
+          setConfig(await invoke<LlmSettingsResponse>('llm_settings')),
         '',
         'list',
       );
     },
     async saveTranslationUsage(selection) {
-      const next = await invoke('set_document_translation', { selection });
+      const next = await invoke<LlmSettingsResponse>(
+        'set_document_translation',
+        { selection },
+      );
       setConfig(next);
       return next;
     },
@@ -813,18 +908,21 @@ export function createLlmSettings(container, { t, onConfig }) {
 
       if (needsProviderSave) {
         const previousIds = new Set(config.providers.map(({ id }) => id));
-        const savedConfig = await invoke('save_llm_provider', {
-          draft: {
-            id: existing?.id ?? null,
-            name,
-            protocol,
-            endpoint,
-            appId: protocol === 'youdaoTranslate' ? appId : null,
-            secret: secret || null,
-            clearSecret: false,
-            models: [],
+        const savedConfig = await invoke<LlmSettingsResponse>(
+          'save_llm_provider',
+          {
+            draft: {
+              id: existing?.id ?? null,
+              name,
+              protocol,
+              endpoint,
+              appId: protocol === 'youdaoTranslate' ? appId : null,
+              secret: secret || null,
+              clearSecret: false,
+              models: [],
+            } satisfies LlmProviderDraft,
           },
-        });
+        );
         const saved = existing
           ? savedConfig.providers.find(({ id }) => id === existing.id)
           : savedConfig.providers.find(({ id }) => !previousIds.has(id));
@@ -834,16 +932,19 @@ export function createLlmSettings(container, { t, onConfig }) {
       if (!providerId) {
         throw new Error('Could not resolve translation API provider.');
       }
-      const nextConfig = await invoke('set_document_translation', {
-        selection: { providerId, model: '' },
-      });
+      const nextConfig = await invoke<LlmSettingsResponse>(
+        'set_document_translation',
+        {
+          selection: { providerId, model: '' },
+        },
+      );
       setConfig(nextConfig);
       return nextConfig;
     },
     async fetchModelsForProvider(providerId) {
       const provider = llmProviders().find(({ id }) => id === providerId);
       if (!provider) return [];
-      const draft = {
+      const draft: LlmProviderDraft = {
         id: provider.id,
         name: provider.name,
         protocol: 'openAiChat',
@@ -853,8 +954,8 @@ export function createLlmSettings(container, { t, onConfig }) {
         clearSecret: false,
         models: provider.models,
       };
-      const models = await invoke('fetch_llm_models', { draft });
-      const next = await invoke('save_llm_provider', {
+      const models = await invoke<string[]>('fetch_llm_models', { draft });
+      const next = await invoke<LlmSettingsResponse>('save_llm_provider', {
         draft: { ...draft, models },
       });
       setConfig(next);

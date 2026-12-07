@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
 const root = resolve(
-  process.env.AUTOCRAFTER_WORKSPACE ?? join(project, 'courses'),
+  process.env.OPENCRAFTER_WORKSPACE ?? join(project, 'courses'),
 );
 const catalog = JSON.parse(
   readFileSync(new URL('../catalog/catalog.json', import.meta.url)),
@@ -56,8 +56,8 @@ const result = spawnSync(
     lockFile,
     '/bin/sh',
     '-ec',
-    'workspace=$1 repository=$2 revision=$3 tester=$4 tester_rev=$5 profile=$6 language=$7 entry=$8 port=$9 cases=${10}; shift 10; sh scripts/setup-course.sh "$workspace" "$repository" "$revision" "$tester" "$tester_rev" "$profile" "$language" "$entry" "$@"; export AUTOCRAFTER_TESTER_REVISION="$tester_rev"; exec sh scripts/run-course.sh "$workspace" "$tester" "$profile" "$port" "$cases" "$@"',
-    'autocrafter',
+    'workspace=$1 repository=$2 revision=$3 tester=$4 tester_rev=$5 profile=$6 language=$7 entry=$8 port=$9 cases=${10}; shift 10; sh scripts/setup-course.sh "$workspace" "$repository" "$revision" "$tester" "$tester_rev" "$profile" "$language" "$entry" "$@"; export OPENCRAFTER_TESTER_REVISION="$tester_rev"; exec sh scripts/run-course.sh "$workspace" "$tester" "$profile" "$port" "$cases" "$@"',
+    'opencrafter',
     root,
     course.repository,
     course.revision,

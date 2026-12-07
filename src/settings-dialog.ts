@@ -5,13 +5,57 @@ import {
   TRANSLATION_API_TYPES,
   TRANSLATION_MODES,
   UI_LANGUAGES,
-} from './i18n.js';
+} from './i18n.ts';
 import {
   createLlmSettings,
   createModelCombobox,
   ICON_EYE,
   ICON_EYE_OFF,
-} from './llm-settings.js';
+} from './llm-settings.ts';
+import type {
+  CourseLanguagePreference,
+  DownloadMethod,
+  LlmSettingsResponse,
+  ThemePreference,
+  TranslationApiKind,
+  TranslationMode,
+  TranslatorFn,
+  UiLanguage,
+} from './types.ts';
+
+export type SettingsTab = 'general' | 'download' | 'llm';
+
+export interface SettingsDialogState {
+  uiLanguage: UiLanguage;
+  courseLanguage: CourseLanguagePreference;
+  theme: ThemePreference;
+  downloadMethod: DownloadMethod;
+  workspaceRoot: string;
+}
+
+export interface SettingsDialogOptions {
+  state: () => SettingsDialogState;
+  t: TranslatorFn;
+  onUiLanguageChange: (lang: UiLanguage) => void;
+  onCourseLanguageChange: (lang: CourseLanguagePreference) => void;
+  onThemeChange: (theme: ThemePreference) => void;
+  onDownloadMethodChange: (method: DownloadMethod) => void;
+  onChooseWorkspace: (reset: boolean) => Promise<void>;
+  onLlmConfig: (config: LlmSettingsResponse) => void;
+}
+
+export interface SettingsDialogController {
+  loadLlm(): Promise<void>;
+  open(initialTab?: SettingsTab): void;
+  refresh(): void;
+}
+
+interface DownloadConnectivityResponse {
+  ok: boolean;
+  method: DownloadMethod;
+  latencyMs: number;
+  detail: string;
+}
 
 const ICON_GENERAL = `
   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -269,7 +313,7 @@ const template = `
   </dialog>
 `;
 
-function apiSpecFor(protocol) {
+function apiSpecFor(protocol: string) {
   return (
     TRANSLATION_API_TYPES.find((item) => item.id === protocol) ??
     TRANSLATION_API_TYPES[0]
@@ -285,22 +329,25 @@ export function createSettingsDialog({
   onDownloadMethodChange,
   onChooseWorkspace,
   onLlmConfig,
-}) {
+}: SettingsDialogOptions): SettingsDialogController {
   document.body.insertAdjacentHTML('beforeend', template);
-  const dialog = document.getElementById('settings-dialog');
-  const byId = (id) => document.getElementById(id);
+  const dialog = document.getElementById(
+    'settings-dialog',
+  ) as HTMLDialogElement;
+  const byId = <T extends HTMLElement = HTMLElement>(id: string): T =>
+    document.getElementById(id) as T;
 
-  const tabs = ['general', 'download', 'llm'];
-  let activeTab = 'general';
+  const tabs: readonly SettingsTab[] = ['general', 'download', 'llm'];
+  let activeTab: SettingsTab = 'general';
   let busy = false;
   let translationBusy = false;
   let connectivityTesting = false;
-  let connectivityResult = null;
+  let connectivityResult: DownloadConnectivityResponse | null = null;
 
-  let translationMode = 'off';
+  let translationMode: TranslationMode = 'off';
   let translationProviderId = '';
   let translationModel = '';
-  let apiType = 'googleTranslate';
+  let apiType: TranslationApiKind = 'googleTranslate';
   let apiEndpoint = apiSpecFor('googleTranslate').endpoint;
   let apiAppId = '';
   let apiSecret = '';
@@ -318,19 +365,22 @@ export function createSettingsDialog({
     },
   });
 
-  function loadApiDraftFor(protocol, config) {
+  function loadApiDraftFor(
+    protocol: string,
+    config: LlmSettingsResponse,
+  ): void {
     const spec = apiSpecFor(protocol);
     const saved = config.providers.find((p) => p.protocol === spec.id);
     apiType = spec.id;
     apiEndpoint = saved?.endpoint ?? spec.endpoint;
     apiAppId = saved?.appId ?? '';
     apiSecret = '';
-    byId('settings-trans-api-endpoint').value = apiEndpoint;
-    byId('settings-trans-api-appid').value = apiAppId;
-    byId('settings-trans-api-secret').value = '';
+    byId<HTMLInputElement>('settings-trans-api-endpoint').value = apiEndpoint;
+    byId<HTMLInputElement>('settings-trans-api-appid').value = apiAppId;
+    byId<HTMLInputElement>('settings-trans-api-secret').value = '';
   }
 
-  function syncDraftFromConfig(config) {
+  function syncDraftFromConfig(config: LlmSettingsResponse): void {
     const binding = config.documentTranslation;
     const llmProviders = config.providers.filter(
       (p) => p.protocol === 'openAiChat',
@@ -342,7 +392,7 @@ export function createSettingsDialog({
     if (boundProvider?.protocol === 'openAiChat') {
       translationMode = 'llm';
       translationProviderId = boundProvider.id;
-      translationModel = binding.model ?? '';
+      translationModel = binding?.model ?? '';
       loadApiDraftFor(apiType, config);
     } else if (
       boundProvider &&
@@ -370,13 +420,13 @@ export function createSettingsDialog({
     },
   });
 
-  function panelTitleKey(tab) {
+  function panelTitleKey(tab: SettingsTab): string {
     if (tab === 'download') return 'settings.tabDownload';
     if (tab === 'llm') return 'llm.tab';
     return 'settings.tabGeneral';
   }
 
-  function setActiveTab(tab) {
+  function setActiveTab(tab: SettingsTab): void {
     activeTab = tabs.includes(tab) ? tab : 'general';
     for (const id of tabs) {
       const selected = id === activeTab;
@@ -449,7 +499,7 @@ export function createSettingsDialog({
     byId('settings-trans-provider-desc').textContent = t(
       'settings.translationProviderDesc',
     );
-    const providerSelect = byId('settings-trans-provider');
+    const providerSelect = byId<HTMLSelectElement>('settings-trans-provider');
     const selectedLlm = llmProviders.find(
       ({ id }) => id === translationProviderId,
     );
@@ -484,7 +534,7 @@ export function createSettingsDialog({
       disabled: translationBusy || !isLlm || !activeLlm,
       placeholder: t('llm.modelPlaceholder'),
     });
-    const refreshBtn = byId('settings-trans-refresh-models');
+    const refreshBtn = byId<HTMLButtonElement>('settings-trans-refresh-models');
     refreshBtn.disabled = translationBusy || !activeLlm;
     refreshBtn.title = t('llm.fetchModels');
     refreshBtn.setAttribute('aria-label', t('llm.fetchModels'));
@@ -498,7 +548,7 @@ export function createSettingsDialog({
     byId('settings-trans-api-type-desc').textContent = t(
       'settings.translationApiTypeDesc',
     );
-    const apiSelect = byId('settings-trans-api-type');
+    const apiSelect = byId<HTMLSelectElement>('settings-trans-api-type');
     apiSelect.replaceChildren(
       ...TRANSLATION_API_TYPES.map(
         (item) => new Option(t(item.labelKey), item.id),
@@ -519,7 +569,7 @@ export function createSettingsDialog({
     byId('settings-trans-api-endpoint-label').textContent = t(
       'settings.translationApiEndpointTitle',
     );
-    const endpointInput = byId('settings-trans-api-endpoint');
+    const endpointInput = byId<HTMLInputElement>('settings-trans-api-endpoint');
     endpointInput.placeholder = apiSpecFor(apiType).endpoint;
     endpointInput.disabled = translationBusy;
     if (endpointInput.value !== apiEndpoint) endpointInput.value = apiEndpoint;
@@ -528,7 +578,7 @@ export function createSettingsDialog({
     byId('settings-trans-api-appid-label').textContent = t(
       'settings.translationApiAppIdTitle',
     );
-    const appIdInput = byId('settings-trans-api-appid');
+    const appIdInput = byId<HTMLInputElement>('settings-trans-api-appid');
     appIdInput.placeholder = t('llm.appIdPlaceholder');
     appIdInput.disabled = translationBusy;
     if (appIdInput.value !== apiAppId) appIdInput.value = apiAppId;
@@ -542,13 +592,13 @@ export function createSettingsDialog({
     savedHint.hidden = !hasSavedApiKey;
     savedHint.textContent = t('llm.keySaved');
 
-    const secretInput = byId('settings-trans-api-secret');
+    const secretInput = byId<HTMLInputElement>('settings-trans-api-secret');
     secretInput.disabled = translationBusy;
     secretInput.type = apiSecretVisible ? 'text' : 'password';
     secretInput.placeholder = t(
       hasSavedApiKey ? 'llm.keepSecret' : 'llm.requiredSecret',
     );
-    const eyeBtn = byId('settings-trans-api-eye');
+    const eyeBtn = byId<HTMLButtonElement>('settings-trans-api-eye');
     eyeBtn.innerHTML = apiSecretVisible ? ICON_EYE_OFF : ICON_EYE;
     eyeBtn.disabled = translationBusy;
     eyeBtn.setAttribute('aria-pressed', String(apiSecretVisible));
@@ -584,7 +634,7 @@ export function createSettingsDialog({
         Boolean(secretVal);
     }
 
-    const saveBtn = byId('settings-trans-save');
+    const saveBtn = byId<HTMLButtonElement>('settings-trans-save');
     saveBtn.textContent = t('llm.saveUsage');
     saveBtn.disabled = translationBusy || !isDirty || !isValid;
 
@@ -639,7 +689,7 @@ export function createSettingsDialog({
       }),
     );
 
-    const testBtn = byId('settings-test-connectivity');
+    const testBtn = byId<HTMLButtonElement>('settings-test-connectivity');
     testBtn.disabled = connectivityTesting;
     byId('settings-test-connectivity-label').textContent = t(
       connectivityTesting
@@ -680,8 +730,8 @@ export function createSettingsDialog({
     const pathEl = byId('settings-workspace-path');
     pathEl.textContent = workspaceRoot || '—';
     pathEl.title = workspaceRoot || '';
-    const chooseBtn = byId('settings-choose-folder');
-    const defaultBtn = byId('settings-default-folder');
+    const chooseBtn = byId<HTMLButtonElement>('settings-choose-folder');
+    const defaultBtn = byId<HTMLButtonElement>('settings-default-folder');
     chooseBtn.textContent = t('settings.changeFolder');
     defaultBtn.textContent = t('settings.useDefault');
     chooseBtn.disabled = busy;
@@ -693,8 +743,9 @@ export function createSettingsDialog({
 
     byId('settings-title').textContent = t('settings.title');
     byId('settings-panel-title').textContent = t(panelTitleKey(activeTab));
-    byId('settings-close').setAttribute('aria-label', t('settings.close'));
-    byId('settings-close').disabled = busy;
+    const closeBtn = byId<HTMLButtonElement>('settings-close');
+    closeBtn.setAttribute('aria-label', t('settings.close'));
+    closeBtn.disabled = busy;
     byId('settings-tab-general-label').textContent = t('settings.tabGeneral');
     byId('settings-tab-download-label').textContent = t('settings.tabDownload');
     byId('settings-tab-llm-label').textContent = t('llm.tab');
@@ -735,11 +786,15 @@ export function createSettingsDialog({
       'aria-label',
       t('settings.courseLanguageTitle'),
     );
+    const courseLangOptions: readonly {
+      id: CourseLanguagePreference;
+      label: string;
+    }[] = [
+      { id: 'interface', label: t('settings.followInterface') },
+      ...UI_LANGUAGES,
+    ];
     courseLangGroup.replaceChildren(
-      ...[
-        { id: 'interface', label: t('settings.followInterface') },
-        ...UI_LANGUAGES,
-      ].map(({ id, label }) => {
+      ...courseLangOptions.map(({ id, label }) => {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.role = 'radio';
@@ -785,7 +840,7 @@ export function createSettingsDialog({
     renderDownloadSection();
   }
 
-  async function runWorkspaceAction(reset) {
+  async function runWorkspaceAction(reset: boolean): Promise<void> {
     if (busy) return;
     busy = true;
     const errorEl = byId('settings-workspace-error');
@@ -837,21 +892,24 @@ export function createSettingsDialog({
     setActiveTab('llm');
   });
 
-  byId('settings-trans-provider').addEventListener('change', (event) => {
-    translationProviderId = event.target.value;
-    const { documentTranslation } = llm.getConfig();
-    const provider = llm
-      .getLlmProviders()
-      .find(({ id }) => id === translationProviderId);
-    if (documentTranslation?.providerId === translationProviderId) {
-      translationModel = documentTranslation.model ?? '';
-    } else {
-      translationModel = provider?.models[0] ?? '';
-    }
-    translationStatusKey = '';
-    translationError = '';
-    renderTranslationSection();
-  });
+  byId<HTMLSelectElement>('settings-trans-provider').addEventListener(
+    'change',
+    (event) => {
+      translationProviderId = (event.target as HTMLSelectElement).value;
+      const { documentTranslation } = llm.getConfig();
+      const provider = llm
+        .getLlmProviders()
+        .find(({ id }) => id === translationProviderId);
+      if (documentTranslation?.providerId === translationProviderId) {
+        translationModel = documentTranslation.model ?? '';
+      } else {
+        translationModel = provider?.models[0] ?? '';
+      }
+      translationStatusKey = '';
+      translationError = '';
+      renderTranslationSection();
+    },
+  );
 
   byId('settings-trans-refresh-models').addEventListener('click', async () => {
     if (translationBusy || !translationProviderId) return;
@@ -874,33 +932,48 @@ export function createSettingsDialog({
     }
   });
 
-  byId('settings-trans-api-type').addEventListener('change', (event) => {
-    loadApiDraftFor(event.target.value, llm.getConfig());
-    translationStatusKey = '';
-    translationError = '';
-    renderTranslationSection();
-  });
+  byId<HTMLSelectElement>('settings-trans-api-type').addEventListener(
+    'change',
+    (event) => {
+      loadApiDraftFor(
+        (event.target as HTMLSelectElement).value,
+        llm.getConfig(),
+      );
+      translationStatusKey = '';
+      translationError = '';
+      renderTranslationSection();
+    },
+  );
 
-  byId('settings-trans-api-endpoint').addEventListener('input', (event) => {
-    apiEndpoint = event.target.value;
-    translationStatusKey = '';
-    translationError = '';
-    renderTranslationSection();
-  });
+  byId<HTMLInputElement>('settings-trans-api-endpoint').addEventListener(
+    'input',
+    (event) => {
+      apiEndpoint = (event.target as HTMLInputElement).value;
+      translationStatusKey = '';
+      translationError = '';
+      renderTranslationSection();
+    },
+  );
 
-  byId('settings-trans-api-appid').addEventListener('input', (event) => {
-    apiAppId = event.target.value;
-    translationStatusKey = '';
-    translationError = '';
-    renderTranslationSection();
-  });
+  byId<HTMLInputElement>('settings-trans-api-appid').addEventListener(
+    'input',
+    (event) => {
+      apiAppId = (event.target as HTMLInputElement).value;
+      translationStatusKey = '';
+      translationError = '';
+      renderTranslationSection();
+    },
+  );
 
-  byId('settings-trans-api-secret').addEventListener('input', (event) => {
-    apiSecret = event.target.value;
-    translationStatusKey = '';
-    translationError = '';
-    renderTranslationSection();
-  });
+  byId<HTMLInputElement>('settings-trans-api-secret').addEventListener(
+    'input',
+    (event) => {
+      apiSecret = (event.target as HTMLInputElement).value;
+      translationStatusKey = '';
+      translationError = '';
+      renderTranslationSection();
+    },
+  );
 
   byId('settings-trans-api-eye').addEventListener('click', () => {
     apiSecretVisible = !apiSecretVisible;
@@ -935,7 +1008,7 @@ export function createSettingsDialog({
             secret: apiSecret.trim(),
           });
           apiSecret = '';
-          byId('settings-trans-api-secret').value = '';
+          byId<HTMLInputElement>('settings-trans-api-secret').value = '';
         }
         translationStatusKey = 'llm.usageSaved';
       } catch (error) {
@@ -954,9 +1027,12 @@ export function createSettingsDialog({
     connectivityResult = null;
     renderDownloadSection();
     try {
-      connectivityResult = await invoke('test_download_connectivity', {
-        method,
-      });
+      connectivityResult = await invoke<DownloadConnectivityResponse>(
+        'test_download_connectivity',
+        {
+          method,
+        },
+      );
     } catch (error) {
       connectivityResult = {
         ok: false,

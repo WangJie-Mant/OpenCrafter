@@ -6,10 +6,13 @@ use reqwest::{
     StatusCode,
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 use std::{
+    collections::BTreeMap,
     fmt,
     fs::{self, OpenOptions},
-    io::{BufRead, BufReader, Read},
+    io::{BufRead, BufReader, Read, Write},
     path::PathBuf,
     sync::Mutex,
     time::Duration,
@@ -24,7 +27,7 @@ const MAX_STREAM_BYTES: u64 = 10_000_000;
 const MAX_ERROR_BYTES: u64 = 64_000;
 const MAX_ERROR_CHARS: usize = 420;
 const COMPATIBLE_OUTPUT_LIMIT: u32 = 4096;
-const CREDENTIAL_SERVICE: &str = "dev.autocrafter.desktop.llm";
+const SECRETS_FILE_NAME: &str = "llm-secrets.json";
 
 pub(crate) struct Llm {
     path: PathBuf,
@@ -49,7 +52,7 @@ struct Provider {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     app_id: Option<String>,
     models: Vec<String>,
-    #[serde(rename = "keychainAccount")]
+    #[serde(rename = "secretAccount", alias = "keychainAccount")]
     credential_account: Option<String>,
 }
 
@@ -108,20 +111,26 @@ impl Config {
     }
 }
 
-impl From<Config> for PublicConfig {
-    fn from(config: Config) -> Self {
+impl PublicConfig {
+    fn from_config(config: Config, secrets: &BTreeMap<String, String>) -> Self {
         Self {
             providers: config
                 .providers
                 .into_iter()
-                .map(|provider| PublicProvider {
-                    id: provider.id,
-                    name: provider.name,
-                    protocol: provider.protocol,
-                    endpoint: provider.endpoint,
-                    app_id: provider.app_id,
-                    models: provider.models,
-                    has_secret: provider.credential_account.is_some(),
+                .map(|provider| {
+                    let has_secret = provider
+                        .credential_account
+                        .as_deref()
+                        .is_some_and(|account| secrets.contains_key(account));
+                    PublicProvider {
+                        id: provider.id,
+                        name: provider.name,
+                        protocol: provider.protocol,
+                        endpoint: provider.endpoint,
+                        app_id: provider.app_id,
+                        models: provider.models,
+                        has_secret,
+                    }
                 })
                 .collect(),
             document_translation: config.document_translation,
@@ -137,6 +146,10 @@ impl Llm {
         }
     }
 
+    fn secrets_path(&self) -> PathBuf {
+        self.path.with_file_name(SECRETS_FILE_NAME)
+    }
+
     fn read(&self) -> Result<Config, String> {
         match fs::read(&self.path) {
             Ok(bytes) => serde_json::from_slice(&bytes)
@@ -149,6 +162,102 @@ impl Llm {
     fn write(&self, config: &Config) -> Result<(), String> {
         let bytes = serde_json::to_vec_pretty(config).map_err(|error| error.to_string())?;
         write_file(&self.path, &bytes)
+    }
+
+    fn read_secrets_map(&self) -> Result<BTreeMap<String, String>, String> {
+        let path = self.secrets_path();
+        match fs::symlink_metadata(&path) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                return Err("Refusing to read provider keys from a symbolic link.".into());
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(BTreeMap::new());
+            }
+            Err(error) => {
+                return Err(format!("Could not inspect local provider keys: {error}"));
+            }
+        }
+        match fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .map_err(|error| format!("Could not read local provider keys: {error}")),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
+            Err(error) => Err(format!("Could not open local provider keys: {error}")),
+        }
+    }
+
+    fn write_secrets_map(&self, secrets: &BTreeMap<String, String>) -> Result<(), String> {
+        let path = self.secrets_path();
+        if let Ok(metadata) = fs::symlink_metadata(&path) {
+            if metadata.file_type().is_symlink() {
+                return Err("Refusing to write provider keys to a symbolic link.".into());
+            }
+        }
+        if secrets.is_empty() {
+            return match fs::remove_file(&path) {
+                Ok(()) => Ok(()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(error) => Err(format!("Could not remove local provider keys: {error}")),
+            };
+        }
+        let directory = path.parent().ok_or("Missing LLM settings directory.")?;
+        fs::create_dir_all(directory).map_err(|error| error.to_string())?;
+        let bytes = serde_json::to_vec_pretty(secrets).map_err(|error| error.to_string())?;
+        let mut temp =
+            tempfile::NamedTempFile::new_in(directory).map_err(|error| error.to_string())?;
+        #[cfg(unix)]
+        temp.as_file()
+            .set_permissions(fs::Permissions::from_mode(0o600))
+            .map_err(|error| format!("Could not secure local provider keys: {error}"))?;
+        temp.write_all(&bytes)
+            .map_err(|error| format!("Could not save local provider keys: {error}"))?;
+        temp.as_file()
+            .sync_all()
+            .map_err(|error| format!("Could not flush local provider keys: {error}"))?;
+        temp.persist(&path)
+            .map_err(|error| format!("Could not save local provider keys: {error}"))?;
+        Ok(())
+    }
+
+    fn read_secret(&self, account: &str) -> Result<Vec<u8>, String> {
+        let secrets = self.read_secrets_map()?;
+        secrets
+            .get(account)
+            .map(|secret| secret.as_bytes().to_vec())
+            .ok_or_else(|| {
+                "The saved API key was not found in local storage. Re-enter it in Settings.".into()
+            })
+    }
+
+    fn has_secret(&self, account: &str) -> Result<bool, String> {
+        Ok(self.read_secrets_map()?.contains_key(account))
+    }
+
+    fn store_secret(&self, account: &str, secret: &[u8]) -> Result<(), String> {
+        let secret = std::str::from_utf8(secret).map_err(|_| "Enter a valid API key.")?;
+        let mut secrets = self.read_secrets_map()?;
+        secrets.insert(account.to_owned(), secret.to_owned());
+        self.write_secrets_map(&secrets)
+    }
+
+    fn delete_secret(&self, account: &str) {
+        match self.read_secrets_map() {
+            Ok(mut secrets) => {
+                if secrets.remove(account).is_some() {
+                    if let Err(error) = self.write_secrets_map(&secrets) {
+                        eprintln!("Could not remove an unused provider key: {error}");
+                    }
+                }
+            }
+            Err(error) => {
+                eprintln!("Could not read local provider keys while cleaning up: {error}");
+            }
+        }
+    }
+
+    fn public_config(&self, config: Config) -> Result<PublicConfig, String> {
+        let secrets = self.read_secrets_map()?;
+        Ok(PublicConfig::from_config(config, &secrets))
     }
 
     fn lock_settings(&self) -> Result<fs::File, String> {
@@ -180,7 +289,7 @@ impl Llm {
         let secret = provider
             .credential_account
             .as_deref()
-            .map(read_secret)
+            .map(|account| self.read_secret(account))
             .transpose()?;
         if provider.protocol == Protocol::OpenAiChat {
             return Ok(DocumentTranslator::Chat(DocumentModel {
@@ -202,34 +311,6 @@ impl Llm {
             });
         }
         Ok(DocumentTranslator::Google { endpoint, secret })
-    }
-}
-
-fn credential(account: &str) -> keyring::Result<keyring::Entry> {
-    keyring::Entry::new(CREDENTIAL_SERVICE, account)
-}
-
-fn read_secret(account: &str) -> Result<Vec<u8>, String> {
-    credential(account)
-        .and_then(|entry| entry.get_secret())
-        .map_err(|error| {
-            format!("Could not read the provider key from the system credential store: {error}")
-        })
-}
-
-fn store_secret(account: &str, secret: &[u8]) -> Result<(), String> {
-    credential(account)
-        .and_then(|entry| entry.set_secret(secret))
-        .map_err(|error| {
-            format!("Could not save the provider key in the system credential store: {error}")
-        })
-}
-
-fn delete_secret(account: &str) {
-    if let Err(error) = credential(account).and_then(|entry| entry.delete_credential()) {
-        if !matches!(error, keyring::Error::NoEntry) {
-            eprintln!("Could not remove an unused provider key: {error}");
-        }
     }
 }
 
@@ -361,7 +442,8 @@ impl ProviderDraft {
 
 #[tauri::command]
 pub(crate) fn llm_settings(llm: State<Llm>) -> Result<PublicConfig, String> {
-    llm.read().map(Into::into)
+    let config = llm.read()?;
+    llm.public_config(config)
 }
 
 #[tauri::command]
@@ -385,9 +467,10 @@ pub(crate) async fn save_llm_provider(
             .as_deref()
             .map(|id| config.provider(id))
             .transpose()?;
-        let retained = draft
-            .retained_account(previous, &endpoint)?
-            .map(str::to_owned);
+        let retained = match draft.retained_account(previous, &endpoint)? {
+            Some(account) if llm.has_secret(account)? => Some(account.to_owned()),
+            _ => None,
+        };
         let old_account = previous.and_then(|entry| entry.credential_account.clone());
         if draft.protocol != Protocol::OpenAiChat && secret.is_none() && retained.is_none() {
             return Err("Enter an API key for this translation provider.".into());
@@ -403,7 +486,7 @@ pub(crate) async fn save_llm_provider(
         }
         let new_account = secret.map(|_| Uuid::new_v4().to_string());
         if let (Some(account), Some(secret)) = (&new_account, secret) {
-            store_secret(account, secret)?;
+            llm.store_secret(account, secret)?;
         }
         let provider = Provider {
             id: draft.id.unwrap_or_else(|| Uuid::new_v4().to_string()),
@@ -431,14 +514,14 @@ pub(crate) async fn save_llm_provider(
         }
         if let Err(error) = llm.write(&config) {
             if let Some(account) = &new_account {
-                delete_secret(account);
+                llm.delete_secret(account);
             }
             return Err(error);
         }
         if let Some(account) = &replaced_account {
-            delete_secret(account);
+            llm.delete_secret(account);
         }
-        Ok(config.into())
+        llm.public_config(config)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -464,9 +547,9 @@ pub(crate) async fn remove_llm_provider(
         }
         llm.write(&config)?;
         if let Some(account) = account {
-            delete_secret(&account);
+            llm.delete_secret(&account);
         }
-        Ok(config.into())
+        llm.public_config(config)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -496,7 +579,7 @@ pub(crate) async fn set_document_translation(
             })
             .transpose()?;
         llm.write(&config)?;
-        Ok(config.into())
+        llm.public_config(config)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -764,10 +847,10 @@ pub(crate) async fn fetch_llm_models(
             .map(|id| config.provider(id))
             .transpose()?;
         let secret = draft.entered_secret()?;
-        let stored = draft
-            .retained_account(previous, &endpoint)?
-            .map(read_secret)
-            .transpose()?;
+        let stored = match draft.retained_account(previous, &endpoint)? {
+            Some(account) if llm.has_secret(account)? => Some(llm.read_secret(account)?),
+            _ => None,
+        };
         list_models(&endpoint, secret.or(stored.as_deref()))
     })
     .await
@@ -1068,7 +1151,7 @@ mod tests {
         };
         let persisted = serde_json::to_value(&config).unwrap();
         assert_eq!(
-            persisted["providers"][0]["keychainAccount"],
+            persisted["providers"][0]["secretAccount"],
             "keychain-account"
         );
         let config: Config = serde_json::from_value(persisted).unwrap();
@@ -1076,9 +1159,62 @@ mod tests {
             config.providers[0].credential_account.as_deref(),
             Some("keychain-account")
         );
-        let public = serde_json::to_string(&PublicConfig::from(config)).unwrap();
+        let legacy: Config = serde_json::from_value(serde_json::json!({
+            "providers": [{
+                "id": "provider",
+                "name": "My provider",
+                "protocol": "openAiChat",
+                "endpoint": "https://example.com/openai/v1",
+                "models": [],
+                "keychainAccount": "legacy-account"
+            }],
+            "documentTranslation": null
+        }))
+        .unwrap();
+        assert_eq!(
+            legacy.providers[0].credential_account.as_deref(),
+            Some("legacy-account")
+        );
+        let secrets = BTreeMap::from([("keychain-account".into(), "sk-test".into())]);
+        let public = serde_json::to_string(&PublicConfig::from_config(config, &secrets)).unwrap();
         assert!(public.contains("\"hasSecret\":true"));
         assert!(!public.contains("keychain-account"));
+        assert!(!public.contains("sk-test"));
+        let missing =
+            serde_json::to_string(&PublicConfig::from_config(legacy, &BTreeMap::new())).unwrap();
+        assert!(missing.contains("\"hasSecret\":false"));
+    }
+
+    #[test]
+    fn stores_reads_and_deletes_local_secrets_with_private_permissions() {
+        let dir = tempfile::tempdir().unwrap();
+        let llm = Llm::new(dir.path().join("llm.json"));
+        let secrets_file = llm.secrets_path();
+        assert!(!secrets_file.exists());
+        assert!(!llm.has_secret("acct-1").unwrap());
+        assert!(llm.read_secret("acct-1").is_err());
+
+        llm.store_secret("acct-1", b"sk-first-secret").unwrap();
+        assert!(secrets_file.exists());
+        assert!(llm.has_secret("acct-1").unwrap());
+        assert_eq!(llm.read_secret("acct-1").unwrap(), b"sk-first-secret");
+
+        #[cfg(unix)]
+        {
+            let mode = fs::metadata(&secrets_file).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+
+        llm.store_secret("acct-2", b"sk-second-secret").unwrap();
+        assert_eq!(llm.read_secret("acct-1").unwrap(), b"sk-first-secret");
+        assert_eq!(llm.read_secret("acct-2").unwrap(), b"sk-second-secret");
+
+        llm.delete_secret("acct-1");
+        assert!(!llm.has_secret("acct-1").unwrap());
+        assert_eq!(llm.read_secret("acct-2").unwrap(), b"sk-second-secret");
+
+        llm.delete_secret("acct-2");
+        assert!(!secrets_file.exists());
     }
 
     fn read_raw_request(socket: &TcpStream) -> (String, HashMap<String, String>, Vec<u8>) {

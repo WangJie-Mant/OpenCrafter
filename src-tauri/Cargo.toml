@@ -1,5 +1,5 @@
 [package]
-name = "autocrafter"
+name = "opencrafter"
 version = "0.1.0"
 description = "Local coding challenge workbench"
 edition = "2021"
@@ -22,12 +22,5 @@ tauri-plugin-dialog = "2"
 tempfile = "3"
 uuid = { version = "1", features = ["v4"] }
 
-[target.'cfg(target_os = "macos")'.dependencies]
-keyring = { version = "3.6", features = ["apple-native"] }
-
 [target.'cfg(target_os = "windows")'.dependencies]
 dunce = "1"
-keyring = { version = "3.6", features = ["windows-native"] }
-
-[target.'cfg(target_os = "linux")'.dependencies]
-keyring = { version = "3.6", features = ["sync-secret-service", "crypto-rust", "vendored"] }

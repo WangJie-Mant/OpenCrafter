@@ -168,10 +168,10 @@ install_server() {
     ocaml)
       export OPAMROOT="$env_dir/opam"
       if [ ! -f "$OPAMROOT/config" ]; then opam init --bare --no-setup --yes; fi
-      if [ ! -d "$OPAMROOT/autocrafter/.opam-switch" ]; then
-        opam switch create autocrafter ocaml-base-compiler.5.3.0 --yes
+      if [ ! -d "$OPAMROOT/opencrafter/.opam-switch" ]; then
+        opam switch create opencrafter ocaml-base-compiler.5.3.0 --yes
       fi
-      opam install --switch=autocrafter --yes dune ocaml-lsp-server ;;
+      opam install --switch=opencrafter --yes dune ocaml-lsp-server ;;
     ruby) gem install --no-document --install-dir "$env_dir/gems" --bindir "$bin" ruby-lsp -v 0.26.11 ;;
     scala) cs install --install-dir "$bin" metals ;;
   esac

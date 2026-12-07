@@ -1,4 +1,5 @@
 import Anser from 'anser';
+import type { TranslatorFn } from './types.ts';
 
 const MAX_LINES = 3000;
 
@@ -24,15 +25,71 @@ const WARN_PATTERN =
 const TRACE_CONTINUATION_RE =
   /^(?:\s+File ".*", line \d+|\s+at\s+\S+\s*\(|\s*\|\s*[\^~-]+|\s+-->\s+\S+:\d+:\d+)/;
 
-export function stripAnsi(text) {
+export type TerminalFilter = 'all' | 'program' | 'errors';
+
+export type TerminalLineKind =
+  | 'blank'
+  | 'build'
+  | 'plain'
+  | 'tester'
+  | 'stage-head'
+  | 'command'
+  | 'program'
+  | 'program-warn'
+  | 'program-error'
+  | 'warn'
+  | 'error'
+  | 'pass'
+  | 'stage-pass';
+
+export interface ClassifiedTerminalLine {
+  section: 'build' | 'test';
+  kind: TerminalLineKind;
+  tag: string;
+  text: string;
+  raw: string;
+  hasAnsi: boolean;
+  isError: boolean;
+  isWarning: boolean;
+  isProgram: boolean;
+}
+
+export interface AnsiToken {
+  content: string;
+  classes: string[];
+  fgRgb: string | null;
+  bgRgb: string | null;
+}
+
+export interface TerminalLogCounts {
+  total: number;
+  program: number;
+  errors: number;
+}
+
+export interface TerminalLogView {
+  setPlaceholder(): void;
+  clear(): void;
+  append(
+    chunk: unknown,
+    options?: { forceError?: boolean; flush?: boolean },
+  ): void;
+  flush(): void;
+  appendError(message: unknown): void;
+  setFilter(nextFilter: TerminalFilter | string): void;
+  getFilter(): TerminalFilter;
+  refreshLabels(): void;
+}
+
+export function stripAnsi(text: unknown): string {
   return String(text).replace(ANSI_RE, '');
 }
 
-export function hasAnsiColor(text) {
+export function hasAnsiColor(text: unknown): boolean {
   return ANSI_SGR_RE.test(String(text));
 }
 
-function ansi256ToRgb(index) {
+function ansi256ToRgb(index: string): string | null {
   const n = Number(index);
   if (!Number.isInteger(n) || n < 0 || n > 255) return null;
   if (n >= 16 && n <= 231) {
@@ -50,13 +107,13 @@ function ansi256ToRgb(index) {
   return null;
 }
 
-export function parseAnsiTokens(text) {
+export function parseAnsiTokens(text: unknown): AnsiToken[] {
   return Anser.ansiToJson(String(text), { use_classes: true })
     .filter((token) => token.content.length > 0)
     .map((token) => {
-      const classes = [];
-      let fgRgb = null;
-      let bgRgb = null;
+      const classes: string[] = [];
+      let fgRgb: string | null = null;
+      let bgRgb: string | null = null;
 
       if (token.fg === 'ansi-truecolor' && token.fg_truecolor) {
         fgRgb = token.fg_truecolor;
@@ -87,7 +144,10 @@ export function parseAnsiTokens(text) {
     });
 }
 
-export function classifyTerminalLine(rawLine, context = {}) {
+export function classifyTerminalLine(
+  rawLine: unknown,
+  context: { hasTestOutput?: boolean; previousKind?: string } = {},
+): ClassifiedTerminalLine {
   const { hasTestOutput = false, previousKind = '' } = context;
   const lineWithAnsi = String(rawLine).replace(/\r$/, '');
   const plain = stripAnsi(lineWithAnsi);
@@ -257,7 +317,7 @@ export function classifyTerminalLine(rawLine, context = {}) {
   };
 }
 
-function appendAnsiSpans(target, rawText) {
+function appendAnsiSpans(target: HTMLElement, rawText: string): void {
   for (const token of parseAnsiTokens(rawText)) {
     const span = document.createElement('span');
     if (token.classes.length) span.className = token.classes.join(' ');
@@ -269,10 +329,16 @@ function appendAnsiSpans(target, rawText) {
 }
 
 export function createTerminalLogView(
-  container,
-  { t, onCountsChange = () => {} },
-) {
-  let filter = 'all';
+  container: HTMLElement,
+  {
+    t,
+    onCountsChange = () => {},
+  }: {
+    t: TranslatorFn;
+    onCountsChange?: (counts: TerminalLogCounts) => void;
+  },
+): TerminalLogView {
+  let filter: TerminalFilter = 'all';
   let placeholderMode = true;
   let pendingFragment = '';
   let hasTestOutput = false;
@@ -284,24 +350,24 @@ export function createTerminalLogView(
   let errorCount = 0;
   let userToggledBuild = false;
 
-  let buildGroup = null;
-  let buildSummaryLabel = null;
-  let buildSummaryMeta = null;
-  let buildBody = null;
-  let streamList = null;
-  let emptyState = null;
+  let buildGroup: HTMLDetailsElement | null = null;
+  let buildSummaryLabel: HTMLSpanElement | null = null;
+  let buildSummaryMeta: HTMLSpanElement | null = null;
+  let buildBody: HTMLDivElement | null = null;
+  let streamList: HTMLDivElement | null = null;
+  let emptyState: HTMLDivElement | null = null;
 
-  function isNearBottom() {
+  function isNearBottom(): boolean {
     return (
       container.scrollHeight - container.scrollTop - container.clientHeight < 48
     );
   }
 
-  function scrollToBottom() {
+  function scrollToBottom(): void {
     container.scrollTop = container.scrollHeight;
   }
 
-  function updateEmptyNotice() {
+  function updateEmptyNotice(): void {
     if (!emptyState || placeholderMode) return;
     if (filter === 'program' && programCount === 0) {
       emptyState.textContent = t('output.emptyProgram');
@@ -314,8 +380,8 @@ export function createTerminalLogView(
     }
   }
 
-  function updateBuildSummary() {
-    if (!buildGroup) return;
+  function updateBuildSummary(): void {
+    if (!buildGroup || !buildSummaryLabel || !buildSummaryMeta) return;
     buildSummaryLabel.textContent = t('output.buildSection');
     const parts = [t('output.lineCount', { count: buildLines })];
     if (buildErrors > 0) {
@@ -325,7 +391,7 @@ export function createTerminalLogView(
     buildGroup.classList.toggle('has-errors', buildErrors > 0);
   }
 
-  function ensureStructure() {
+  function ensureStructure(): void {
     if (streamList) return;
     container.replaceChildren();
     container.classList.remove('is-placeholder');
@@ -366,7 +432,7 @@ export function createTerminalLogView(
     updateBuildSummary();
   }
 
-  function buildLineNode(entry) {
+  function buildLineNode(entry: ClassifiedTerminalLine): HTMLDivElement {
     const row = document.createElement('div');
     row.className = `term-line is-${entry.kind}`;
     if (entry.isProgram) row.dataset.program = '1';
@@ -422,14 +488,17 @@ export function createTerminalLogView(
     return row;
   }
 
-  function trimOverflow() {
+  function trimOverflow(): void {
     while (totalLines > MAX_LINES && streamList?.firstElementChild) {
       streamList.firstElementChild.remove();
       totalLines -= 1;
     }
   }
 
-  function pushLine(rawLine, { forceError = false } = {}) {
+  function pushLine(
+    rawLine: string,
+    { forceError = false }: { forceError?: boolean } = {},
+  ): void {
     const entry = classifyTerminalLine(rawLine, {
       hasTestOutput,
       previousKind,
@@ -449,7 +518,7 @@ export function createTerminalLogView(
     ensureStructure();
     const row = buildLineNode(entry);
 
-    if (entry.section === 'build') {
+    if (entry.section === 'build' && buildGroup && buildBody) {
       buildGroup.hidden = false;
       buildBody.append(row);
       buildLines += 1;
@@ -459,8 +528,9 @@ export function createTerminalLogView(
         buildGroup.open = true;
       }
       updateBuildSummary();
-    } else {
+    } else if (streamList) {
       if (
+        buildGroup &&
         transitioningToTests &&
         buildLines > 0 &&
         buildErrors === 0 &&
@@ -477,7 +547,7 @@ export function createTerminalLogView(
     trimOverflow();
   }
 
-  function notifyCounts() {
+  function notifyCounts(): void {
     updateEmptyNotice();
     onCountsChange({
       total: totalLines,

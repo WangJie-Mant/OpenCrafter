@@ -1,11 +1,13 @@
+import type { SetupProgressState, TranslatorFn } from './types.ts';
+
 export const SETUP_STEPS = [
   { id: 'repo', labelKey: 'setup.stepRepo' },
   { id: 'tester', labelKey: 'setup.stepTester' },
   { id: 'starter', labelKey: 'setup.stepStarter' },
   { id: 'open', labelKey: 'setup.stepOpening' },
-];
+] as const;
 
-export function initialSetupProgress() {
+export function initialSetupProgress(): SetupProgressState {
   return {
     step: 0,
     percent: 10,
@@ -14,8 +16,11 @@ export function initialSetupProgress() {
   };
 }
 
-export function parseSetupProgress(chunk, current = initialSetupProgress()) {
-  const next = { ...current };
+export function parseSetupProgress(
+  chunk: unknown,
+  current: SetupProgressState = initialSetupProgress(),
+): SetupProgressState {
+  const next: SetupProgressState = { ...current };
   const lines = String(chunk)
     .split(/\r?\n/)
     .map((line) => line.trim())
@@ -64,7 +69,21 @@ export function parseSetupProgress(chunk, current = initialSetupProgress()) {
   return next;
 }
 
-export function createSetupProgressView(container, { t }) {
+export interface SetupProgressView {
+  reset(): void;
+  update(patch: Partial<SetupProgressState>): void;
+  appendLog(text: unknown): void;
+  setError(message: unknown): void;
+  render(): void;
+}
+
+// eslint-disable-next-line no-control-regex -- ANSI terminal sequences start with ESC.
+const ANSI_CSI_RE = /\x1b\[[0-?]*[ -/]*[@-~]/g;
+
+export function createSetupProgressView(
+  container: HTMLElement,
+  { t }: { t: TranslatorFn },
+): SetupProgressView {
   container.innerHTML = `
     <div class="setup-progress">
       <div class="setup-progress-head">
@@ -83,14 +102,19 @@ export function createSetupProgressView(container, { t }) {
     </div>
   `;
 
-  const statusEl = container.querySelector('.setup-progress-status');
-  const pctEl = container.querySelector('.setup-progress-pct');
-  const trackEl = container.querySelector('.setup-progress-track');
-  const fillEl = container.querySelector('.setup-progress-fill');
-  const stepsEl = container.querySelector('.setup-steps');
-  const errorEl = container.querySelector('.setup-error-box');
-  const logToggle = container.querySelector('.setup-log-toggle');
-  const logPre = container.querySelector('.setup-log-pre');
+  const statusEl = container.querySelector<HTMLElement>(
+    '.setup-progress-status',
+  )!;
+  const pctEl = container.querySelector<HTMLElement>('.setup-progress-pct')!;
+  const trackEl = container.querySelector<HTMLElement>(
+    '.setup-progress-track',
+  )!;
+  const fillEl = container.querySelector<HTMLElement>('.setup-progress-fill')!;
+  const stepsEl = container.querySelector<HTMLElement>('.setup-steps')!;
+  const errorEl = container.querySelector<HTMLElement>('.setup-error-box')!;
+  const logToggle =
+    container.querySelector<HTMLButtonElement>('.setup-log-toggle')!;
+  const logPre = container.querySelector<HTMLPreElement>('.setup-log-pre')!;
 
   let logOpen = false;
   let state = {
@@ -106,7 +130,7 @@ export function createSetupProgressView(container, { t }) {
     render();
   });
 
-  function render() {
+  function render(): void {
     const pct = Math.min(100, Math.max(0, Math.round(state.percent)));
     statusEl.textContent = state.error
       ? t('setup.failedStatus')
@@ -177,8 +201,7 @@ export function createSetupProgressView(container, { t }) {
       render();
     },
     appendLog(text) {
-      // eslint-disable-next-line no-control-regex -- ANSI terminal sequences start with ESC.
-      const clean = String(text).replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '');
+      const clean = String(text).replace(ANSI_CSI_RE, '');
       const progress = parseSetupProgress(clean, state);
       state = {
         ...state,

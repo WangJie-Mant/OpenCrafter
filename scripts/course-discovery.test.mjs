@@ -1,18 +1,18 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { courseMatches, catalogLanguages } from '../src/course-discovery.js';
+import { courseMatches, catalogLanguages } from '../src/course-discovery.ts';
 import {
   messageKeys,
   normalizeCourseLanguage,
   normalizeUiLanguage,
   resolveCourseLanguage,
   translate,
-} from '../src/i18n.js';
+} from '../src/i18n.ts';
 import {
   initialSetupProgress,
   parseSetupProgress,
-} from '../src/setup-progress.js';
+} from '../src/setup-progress.ts';
 import { EditorSelection, EditorState } from '@codemirror/state';
 import { indentUnit } from '@codemirror/language';
 import {
@@ -25,12 +25,12 @@ import {
   outdentWithSpaces,
   positionCompletionInfo,
   wrapLspCompletionSource,
-} from '../src/editor-ux.js';
+} from '../src/editor-ux.ts';
 import {
   classifyTerminalLine,
   parseAnsiTokens,
   stripAnsi,
-} from '../src/terminal-log.js';
+} from '../src/terminal-log.ts';
 
 const catalog = JSON.parse(
   readFileSync(new URL('../catalog/catalog.json', import.meta.url), 'utf8'),

@@ -18,7 +18,7 @@ const MAX_VSIX: u64 = 160 * 1024 * 1024;
 
 static CLIENT: LazyLock<Result<Client, reqwest::Error>> = LazyLock::new(|| {
     Client::builder()
-        .user_agent("AutoCrafter")
+        .user_agent("OpenCrafter")
         .https_only(true)
         .connect_timeout(Duration::from_secs(8))
         .redirect(Policy::custom(|attempt| {

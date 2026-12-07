@@ -2,9 +2,93 @@ import {
   catalogLanguages,
   courseMatches,
   learningResources,
-} from './course-discovery.js';
-import { createSetupProgressView } from './setup-progress.js';
-import toolchains from '../catalog/toolchains.json' with { type: 'json' };
+} from './course-discovery.ts';
+import { createSetupProgressView } from './setup-progress.ts';
+import toolchainsJson from '../catalog/toolchains.json' with { type: 'json' };
+import type {
+  Course,
+  CourseLanguage,
+  SetupProgressState,
+  ToolchainEntry,
+  TranslatorFn,
+  UpstreamCourse,
+  UpstreamSearchResponse,
+} from './types.ts';
+
+const toolchains = toolchainsJson as Record<string, ToolchainEntry>;
+
+type ManagerView = 'browse' | 'configure' | 'downloading';
+type ManagerScope = 'all' | 'installed' | 'discover' | 'removed';
+
+interface CourseVariant {
+  id: string;
+  language: CourseLanguage;
+}
+
+interface CatalogBucketEntry {
+  course: Course;
+  matches: CourseVariant[];
+  variants: CourseVariant[];
+}
+
+interface PendingRemoval {
+  cardKey: string;
+  label: string;
+  target: { profile: string };
+  allowAll: boolean;
+  courseTitle: string;
+  courseId: string;
+  removeVscode: boolean;
+}
+
+interface DownloadTarget {
+  profileId: string;
+  courseTitle: string;
+  langTitle: string;
+}
+
+export interface CourseManagerState {
+  catalog: Course[];
+  installed: Set<string>;
+  archived: Set<string>;
+  vscode?: Set<string>;
+  vscodeCached?: Set<string>;
+  profile: string;
+  language?: CourseLanguage | null;
+  activeLanguage?: CourseLanguage | null;
+}
+
+export interface DownloadCallbacks {
+  onLog: (chunk: unknown) => void;
+  onPhase: (patch: Partial<SetupProgressState>) => void;
+}
+
+export interface RelocateRequest {
+  profile?: string;
+  course?: string;
+  restore: boolean;
+  removeVscode?: boolean;
+}
+
+export interface CourseManagerOptions {
+  state: () => CourseManagerState;
+  t: TranslatorFn;
+  select: (profileId: string) => Promise<void>;
+  downloadAndOpen: (
+    profileId: string,
+    callbacks: DownloadCallbacks,
+  ) => Promise<string[] | undefined>;
+  relocate: (request: RelocateRequest) => Promise<string[] | void>;
+  openLink: (url: string) => Promise<void>;
+  openVsCode: (profile: string) => Promise<void>;
+  search: (force: boolean) => Promise<UpstreamSearchResponse>;
+  inspect: (courseId: string) => Promise<void>;
+}
+
+export interface CourseManagerController {
+  open(): void;
+  refreshView(): void;
+}
 
 const ICON_BACK = `
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -111,16 +195,17 @@ export function createCourseManager({
   openVsCode,
   search,
   inspect,
-}) {
+}: CourseManagerOptions): CourseManagerController {
   document.body.insertAdjacentHTML('beforeend', template);
-  const find = (id) => document.getElementById(`manager-${id}`);
-  const dialog = document.getElementById('course-manager');
-  const choices = new Map();
+  const find = <T extends HTMLElement = HTMLElement>(id: string): T =>
+    document.getElementById(`manager-${id}`) as T;
+  const dialog = document.getElementById('course-manager') as HTMLDialogElement;
+  const choices = new Map<string, string>();
 
-  let view = 'browse'; // 'browse' | 'configure' | 'downloading'
-  let scope = 'all';
+  let view: ManagerView = 'browse';
+  let scope: ManagerScope = 'all';
   let languageFilter = '';
-  let remoteCourses = [];
+  let remoteCourses: UpstreamCourse[] = [];
   let updatedAt = 0;
   let upstreamWarning = '';
   let bannerText = '';
@@ -128,19 +213,19 @@ export function createCourseManager({
   let searching = false;
   let busy = false;
   let inspectingId = '';
-  let pendingRemoval = null;
+  let pendingRemoval: PendingRemoval | null = null;
 
   let configureCourseId = '';
   let configureLangId = '';
 
-  let downloadTarget = null; // { profileId, courseTitle, langTitle }
+  let downloadTarget: DownloadTarget | null = null;
   let downloadFailed = false;
 
   const progressView = createSetupProgressView(find('download-progress'), {
     t,
   });
 
-  function setBanner(text, kind = 'info') {
+  function setBanner(text: string, kind = 'info'): void {
     bannerText = text;
     bannerKind = kind;
     const banner = find('banner');
@@ -149,15 +234,15 @@ export function createCourseManager({
     banner.hidden = !text;
   }
 
-  function clearBanner() {
+  function clearBanner(): void {
     setBanner('');
   }
 
-  function cancelRemoval() {
+  function cancelRemoval(): void {
     pendingRemoval = null;
   }
 
-  async function refresh(force) {
+  async function refresh(force: boolean): Promise<void> {
     if (searching) return;
     searching = true;
     render();
@@ -174,7 +259,11 @@ export function createCourseManager({
     }
   }
 
-  async function operate(action, pendingMsg = '', courseId = '') {
+  async function operate(
+    action: () => Promise<void>,
+    pendingMsg = '',
+    courseId = '',
+  ): Promise<void> {
     if (busy) return;
     cancelRemoval();
     busy = true;
@@ -194,7 +283,10 @@ export function createCourseManager({
     }
   }
 
-  function openConfigureView(courseId, selectedLanguage) {
+  function openConfigureView(
+    courseId: string,
+    selectedLanguage?: string,
+  ): void {
     const ctx = state();
     const course = ctx.catalog.find(({ id }) => id === courseId);
     if (!course || !course.languages.length) return;
@@ -207,13 +299,20 @@ export function createCourseManager({
       'go',
       'python',
       'rust',
-    ].find((langId) => langId && course.languages.some((l) => l.id === langId));
+    ].find(
+      (langId): langId is string =>
+        Boolean(langId) && course.languages.some((l) => l.id === langId),
+    );
     configureLangId = preferred ?? course.languages[0].id;
     view = 'configure';
     render();
   }
 
-  async function startDownloadFlow(profileId, courseTitle, langTitle) {
+  async function startDownloadFlow(
+    profileId: string,
+    courseTitle: string,
+    langTitle: string,
+  ): Promise<void> {
     if (busy) return;
     busy = true;
     downloadFailed = false;
@@ -329,23 +428,25 @@ export function createCourseManager({
     const extension = toolchains[activeLang.id]?.extension;
     const extensionNote = find('configure-extension');
     extensionNote.hidden = !extension || isArchived;
-    extensionNote.textContent = extensionNote.hidden
-      ? ''
-      : t(
-          ctx.vscodeCached?.has(profileId)
-            ? 'manager.vscodeCached'
-            : 'manager.vscodeLanguageSupport',
-          { extension },
-        );
+    extensionNote.textContent =
+      extensionNote.hidden || !extension
+        ? ''
+        : t(
+            ctx.vscodeCached?.has(profileId)
+              ? 'manager.vscodeCached'
+              : 'manager.vscodeLanguageSupport',
+            { extension },
+          );
 
-    find('configure-cancel').textContent = t('manager.cancel');
-    find('configure-cancel').disabled = busy;
-    const vscodeButton = find('configure-vscode');
+    const cancelBtn = find<HTMLButtonElement>('configure-cancel');
+    cancelBtn.textContent = t('manager.cancel');
+    cancelBtn.disabled = busy;
+    const vscodeButton = find<HTMLButtonElement>('configure-vscode');
     vscodeButton.hidden = !isInstalled || !ctx.vscode?.has(profileId);
     vscodeButton.disabled = busy;
     vscodeButton.textContent = t('manager.openVscode');
 
-    const startBtn = find('configure-start');
+    const startBtn = find<HTMLButtonElement>('configure-start');
     startBtn.disabled = busy;
     startBtn.textContent = isInstalled
       ? t('manager.configureEnvironment')
@@ -367,7 +468,12 @@ export function createCourseManager({
     find('download-retry').textContent = t('setup.retry');
   }
 
-  function renderCatalogCard(course, matches, variants, ctx) {
+  function renderCatalogCard(
+    course: Course,
+    matches: CourseVariant[],
+    variants: CourseVariant[],
+    ctx: CourseManagerState,
+  ): HTMLElement {
     const { installed, archived, profile, activeLanguage } = ctx;
     const card = document.createElement('section');
     card.className = 'course-card';
@@ -463,7 +569,7 @@ export function createCourseManager({
       cancelRemoval();
       render();
       find('courses')
-        .querySelector(
+        .querySelector<HTMLSelectElement>(
           `select[aria-label="${CSS.escape(course.shortName)} language"]`,
         )
         ?.focus();
@@ -551,17 +657,18 @@ export function createCourseManager({
     card.append(main, actions);
 
     if (pendingRemoval?.cardKey === course.id) {
+      const removal = pendingRemoval;
       card.classList.add('is-confirming');
       const confirmBar = document.createElement('div');
       confirmBar.className = 'course-confirm-bar';
 
       const prompt = document.createElement('span');
       prompt.textContent = t('manager.confirmRemovePrompt', {
-        label: pendingRemoval.label,
+        label: removal.label,
       });
       const options = document.createElement('div');
       options.append(prompt);
-      const targets = pendingRemoval.allowAll
+      const targets = removal.allowAll
         ? variants.filter(({ id }) => installed.has(id))
         : [selectedItem];
       const hasExtension = targets.some(
@@ -572,9 +679,9 @@ export function createCourseManager({
         label.className = 'setting-note';
         const checkbox = document.createElement('input');
         checkbox.type = 'checkbox';
-        checkbox.checked = pendingRemoval.removeVscode;
+        checkbox.checked = removal.removeVscode;
         checkbox.addEventListener('change', () => {
-          pendingRemoval.removeVscode = checkbox.checked;
+          removal.removeVscode = checkbox.checked;
         });
         label.append(checkbox, t('manager.removeVscode'));
         options.append(document.createElement('br'), label);
@@ -589,7 +696,7 @@ export function createCourseManager({
       confirmOne.textContent = t('manager.confirm');
       confirmOne.disabled = busy;
       confirmOne.addEventListener('click', () => {
-        const { target, removeVscode } = pendingRemoval;
+        const { target, removeVscode } = removal;
         void operate(async () => {
           const warnings = await relocate({
             ...target,
@@ -601,14 +708,14 @@ export function createCourseManager({
       });
       confirmBtns.append(confirmOne);
 
-      if (pendingRemoval.allowAll) {
+      if (removal.allowAll) {
         const confirmAll = document.createElement('button');
         confirmAll.type = 'button';
         confirmAll.className = 'danger-outline-sm';
         confirmAll.textContent = t('manager.removeAll');
         confirmAll.disabled = busy;
         confirmAll.addEventListener('click', () => {
-          const { courseId, removeVscode } = pendingRemoval;
+          const { courseId, removeVscode } = removal;
           void operate(async () => {
             const warnings = await relocate({
               course: courseId,
@@ -639,7 +746,7 @@ export function createCourseManager({
     return card;
   }
 
-  function renderRemoteCard(course) {
+  function renderRemoteCard(course: UpstreamCourse): HTMLElement {
     const card = document.createElement('section');
     card.className = 'course-card is-remote';
 
@@ -687,7 +794,8 @@ export function createCourseManager({
               !updated.languages.some(({ id }) => id === languageFilter)
             ) {
               const langLabel =
-                find('language').selectedOptions[0]?.text ?? languageFilter;
+                find<HTMLSelectElement>('language').selectedOptions[0]?.text ??
+                languageFilter;
               setBanner(
                 t('manager.incompatibleLang', { lang: langLabel }),
                 'warn',
@@ -728,7 +836,7 @@ export function createCourseManager({
     find('configure-view').hidden = !isConfigure;
     find('download-view').hidden = !isDownloading;
 
-    const backBtn = find('back');
+    const backBtn = find<HTMLButtonElement>('back');
     backBtn.hidden = isBrowse || (isDownloading && !downloadFailed);
     backBtn.disabled = busy;
     find('back-label').textContent = t('manager.backToList');
@@ -736,9 +844,11 @@ export function createCourseManager({
     find('title').textContent = isDownloading
       ? t('manager.downloadingTitle')
       : t('manager.title');
-    find('close').setAttribute('aria-label', t('manager.close'));
-    find('close').disabled = busy;
-    find('refresh').hidden = !isBrowse;
+    const closeBtn = find<HTMLButtonElement>('close');
+    closeBtn.setAttribute('aria-label', t('manager.close'));
+    closeBtn.disabled = busy;
+    const refreshBtn = find<HTMLButtonElement>('refresh');
+    refreshBtn.hidden = !isBrowse;
     find('sync-meta').hidden = !isBrowse;
 
     if (isConfigure) {
@@ -752,20 +862,21 @@ export function createCourseManager({
 
     const ctx = state();
     const { catalog, installed, archived } = ctx;
-    const query = find('query').value;
+    const queryInput = find<HTMLInputElement>('query');
+    const query = queryInput.value;
     const list = find('courses');
     const prevScrollTop = list.scrollTop;
 
-    find('query').placeholder = t('manager.searchPlaceholder');
-    find('query').setAttribute('aria-label', t('manager.searchPlaceholder'));
-    find('query').disabled = busy;
+    queryInput.placeholder = t('manager.searchPlaceholder');
+    queryInput.setAttribute('aria-label', t('manager.searchPlaceholder'));
+    queryInput.disabled = busy;
     find('clear-query').hidden = !query || busy;
     find('clear-query').setAttribute('aria-label', t('manager.clearSearch'));
 
-    find('refresh').textContent = searching
+    refreshBtn.textContent = searching
       ? t('manager.syncing')
       : t('manager.syncGitHub');
-    find('refresh').disabled = searching || busy;
+    refreshBtn.disabled = searching || busy;
     find('sync-meta').textContent = updatedAt
       ? t('manager.syncedAt', {
           time: new Date(updatedAt * 1000).toLocaleTimeString([], {
@@ -776,7 +887,7 @@ export function createCourseManager({
       : '';
 
     const availableLanguages = catalogLanguages(catalog);
-    const langSelect = find('language');
+    const langSelect = find<HTMLSelectElement>('language');
     langSelect.replaceChildren(
       new Option(t('manager.allLanguages'), ''),
       ...availableLanguages.map(({ id, title }) => new Option(title, id)),
@@ -813,7 +924,10 @@ export function createCourseManager({
         )
       : [];
 
-    const buckets = {
+    const buckets: Record<
+      ManagerScope,
+      { catalog: CatalogBucketEntry[]; remote: UpstreamCourse[] }
+    > = {
       all: { catalog: [], remote: matchingRemote },
       installed: { catalog: [], remote: [] },
       discover: { catalog: [], remote: matchingRemote },
@@ -869,14 +983,20 @@ export function createCourseManager({
       }
     }
 
-    const tabLabels = {
+    const tabLabels: Record<ManagerScope, string> = {
       all: t('manager.tabAll'),
       installed: t('manager.tabInstalled'),
       discover: t('manager.tabDiscover'),
       removed: t('manager.tabRemoved'),
     };
-    for (const key of ['all', 'installed', 'discover', 'removed']) {
-      const tabBtn = find(`tab-${key}`);
+    const scopes: readonly ManagerScope[] = [
+      'all',
+      'installed',
+      'discover',
+      'removed',
+    ];
+    for (const key of scopes) {
+      const tabBtn = find<HTMLButtonElement>(`tab-${key}`);
       const count = buckets[key].catalog.length + buckets[key].remote.length;
       tabBtn.replaceChildren();
       const labelSpan = document.createElement('span');
@@ -984,16 +1104,27 @@ export function createCourseManager({
     if (event.target === dialog && !busy) dialog.close();
   });
 
-  for (const tabBtn of find('tabs').children) {
+  for (const child of Array.from(find('tabs').children)) {
+    const tabBtn = child as HTMLButtonElement;
     tabBtn.addEventListener('click', () => {
-      scope = tabBtn.dataset.scope;
+      const nextScope = tabBtn.dataset.scope;
+      if (
+        nextScope === 'all' ||
+        nextScope === 'installed' ||
+        nextScope === 'discover' ||
+        nextScope === 'removed'
+      ) {
+        scope = nextScope;
+      }
       cancelRemoval();
       clearBanner();
       render();
     });
   }
 
-  find('refresh').addEventListener('click', () => refresh(true));
+  find('refresh').addEventListener('click', () => {
+    void refresh(true);
+  });
   find('resource').addEventListener('click', () => {
     const resource = learningResources[languageFilter];
     if (resource) {
@@ -1007,13 +1138,13 @@ export function createCourseManager({
     render();
   });
   find('clear-query').addEventListener('click', () => {
-    find('query').value = '';
+    find<HTMLInputElement>('query').value = '';
     cancelRemoval();
     render();
-    find('query').focus();
+    find<HTMLInputElement>('query').focus();
   });
-  find('language').addEventListener('change', () => {
-    languageFilter = find('language').value;
+  find<HTMLSelectElement>('language').addEventListener('change', () => {
+    languageFilter = find<HTMLSelectElement>('language').value;
     cancelRemoval();
     render();
   });

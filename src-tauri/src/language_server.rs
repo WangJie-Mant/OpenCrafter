@@ -183,7 +183,7 @@ pub(crate) async fn start_language_server(
             .args([
                 "-c",
                 &format!("{COURSE_TOOLS}\n{LAUNCH}"),
-                "autocrafter-lsp",
+                "opencrafter-lsp",
                 &shell_path,
                 shell_root,
                 &profile.language.id,

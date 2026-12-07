@@ -111,7 +111,7 @@ fn machine_translation_path(
     stage: &Stage,
     locale: Locale,
 ) -> PathBuf {
-    root.join(".autocrafter")
+    root.join(".opencrafter")
         .join("machine-translations")
         .join(locale.tag())
         .join(&profile.id)

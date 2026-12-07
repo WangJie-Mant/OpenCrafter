@@ -322,10 +322,10 @@ mod tests {
         assert_eq!(
             checkout_path(
                 root,
-                &root.join(".autocrafter").join("checkouts").join("redis")
+                &root.join(".opencrafter").join("checkouts").join("redis")
             )
             .unwrap(),
-            ".autocrafter/checkouts/redis",
+            ".opencrafter/checkouts/redis",
         );
         assert!(checkout_path(root, &root.join("../outside")).is_err());
     }

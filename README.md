@@ -1,6 +1,6 @@
-# AutoCrafter
+# OpenCrafter
 
-AutoCrafter 是一个独立的本地编程挑战桌面应用。它从 CodeCrafters 的官方 GitHub 组织发现公开挑战，并使用官方 starter 和 tester 在本地练习。每门挑战按上游定义提供自己的语言选项，源码和进度按课程与语言组合保存。
+OpenCrafter 是一个独立的本地编程挑战桌面应用。它从 CodeCrafters 的官方 GitHub 组织发现公开挑战，并使用官方 starter 和 tester 在本地练习。每门挑战按上游定义提供自己的语言选项，源码和进度按课程与语言组合保存。
 
 ## 启动
 
@@ -10,7 +10,7 @@ AutoCrafter 是一个独立的本地编程挑战桌面应用。它从 CodeCrafte
 | --- | --- |
 | macOS | 使用原生工具链。开发需要 Xcode Command Line Tools。 |
 | Windows 10/11 | 安装并启动 [WSL](https://learn.microsoft.com/windows/wsl/install) 的 Linux 发行版。桌面应用使用 WebView2，课程安装和测试使用 WSL。 |
-| Linux | 使用原生工具链。桌面应用需要 WebKitGTK 4.1，保存 API 密钥需要已运行并解锁的 Secret Service。 |
+| Linux | 使用原生工具链。桌面应用需要 WebKitGTK 4.1。 |
 
 运行环境需要 Git 和 curl，应用会在下载课程时配置所选语言的工具链。Windows 上，请在 WSL 中准备 Git、curl 和 [GitHub SSH](https://docs.github.com/en/authentication/connecting-to-github-with-ssh)。默认使用 WSL 的默认发行版。课程放在 `\\wsl.localhost\发行版名\…` 时，应用使用该路径对应的发行版；也可以选 Windows 本地盘上的文件夹。首次使用 WSL 前，请先完成发行版的用户初始化。
 
@@ -31,7 +31,7 @@ npm run desktop
 
 ## 教程语言
 
-在 **设置 → 通用 → 语言 → 课程语言** 选择跟随界面、English 或简体中文。切换后，AutoCrafter 会检查已下载课程的译文，并在有来源时下载缺失的译文包。每关可独立回退到英文原文。选择课程语言不会改变用于练习的编程语言。
+在 **设置 → 通用 → 语言 → 课程语言** 选择跟随界面、English 或简体中文。切换后，OpenCrafter 会检查已下载课程的译文，并在有来源时下载缺失的译文包。每关可独立回退到英文原文。选择课程语言不会改变用于练习的编程语言。
 
 CodeCrafters 的公开课程通常提供英文正文。可以在 **译文来源** 配置提供社区译文包的 HTTPS 目录。应用会请求 `<来源>/zh-CN/<课程 ID>/<课程提交 SHA>.json`，例如下面的文件。译文使用上游关卡 ID，`title` 可省略，`markdown` 可保留上游的语言专属模板段落。
 
@@ -49,7 +49,7 @@ CodeCrafters 的公开课程通常提供英文正文。可以在 **译文来源*
 }
 ```
 
-支持部分关卡译文。也可以将同样的文件放入课程下载目录下的 `.autocrafter/translations/zh-CN/<课程 ID>/<课程提交 SHA>.json` 供离线读取。若固定的上游提交提供 `stage_descriptions/zh-CN/<关卡文件名>.md`，应用会优先读取它。
+支持部分关卡译文。也可以将同样的文件放入课程下载目录下的 `.opencrafter/translations/zh-CN/<课程 ID>/<课程提交 SHA>.json` 供离线读取。若固定的上游提交提供 `stage_descriptions/zh-CN/<关卡文件名>.md`，应用会优先读取它。
 
 ### 使用翻译服务
 
@@ -62,7 +62,7 @@ CodeCrafters 的公开课程通常提供英文正文。可以在 **译文来源*
 
 有道和 Google Cloud Translation 批量翻译正文，OpenAI Chat Completions 继续使用流式请求。应用在收齐并校验译文后更新关卡正文。请求失败时会显示可用的错误信息，并遮盖回显的已配置密钥。
 
-API 密钥保存在系统的凭据库中，分别使用 macOS 钥匙串、Windows 凭据管理器和 Linux Secret Service。应用配置只记录凭据引用，跨系统复制设置时需要在目标系统重新输入密钥。翻译完成后，正文会立即显示，并尝试缓存到课程下载目录下的 `.autocrafter/machine-translations/`。缓存按关卡、课程版本与编程语言复用，已有官方及社区译文优先显示。
+API 密钥保存在当前用户的应用私有配置目录下的 `llm-secrets.json`（macOS 与 Linux 上为仅当前用户可读写的 `0600` 权限，Windows 上位于当前用户的 AppData 目录），与课程下载目录分离且不会暴露给前端界面。翻译完成后，正文会立即显示，并尝试缓存到课程下载目录下的 `.opencrafter/machine-translations/`。缓存按关卡、课程版本与编程语言复用，已有官方及社区译文优先显示。
 
 自动安装支持有公开课程定义、可运行的编译版 starter 和标准 Go tester 的挑战。未发布 tester 或采用其他布局的仓库会显示原因。对于有多个语言的挑战，检查会列出各自可用的 starter，并标出缺少启动脚本、入口文件或工具链定义的语言。
 
@@ -72,11 +72,11 @@ API 密钥保存在系统的凭据库中，分别使用 macOS 钥匙串、Window
 
 切换关卡时，左侧更新为该关的教程，右侧继续编辑当前文件，保留未保存的修改。
 
-下载课程时，AutoCrafter 会检查所选语言的运行时和语言服务器，并把缺失的工具安装到下载目录的 `.tools/`。已下载的课程可以通过 **配置环境** 重试。语言服务器提供自动补全、悬停文档、参数提示、诊断和 **F12** 跳转，具体功能取决于服务器。跨文件跳转支持编辑器文件标签所列的源码。
+下载课程时，OpenCrafter 会检查所选语言的运行时和语言服务器，并把缺失的工具安装到下载目录的 `.tools/`。已下载的课程可以通过 **配置环境** 重试。语言服务器提供自动补全、悬停文档、参数提示、诊断和 **F12** 跳转，具体功能取决于服务器。跨文件跳转支持编辑器文件标签所列的源码。
 
 受支持的语言、启动命令和安装配方见 [toolchains.json](catalog/toolchains.json)。macOS 和 Linux 使用本地工具链，Windows 在课程所用的 WSL 发行版里安装和运行工具。系统编译器、原生库或特定平台的发行包缺失时，下载的课程仍可打开，配置日志会显示失败原因。
 
-AutoCrafter 的安装包只含扩展 ID 和获取逻辑。配置课程语言时，应用优先复用本机 VS Code 已安装的扩展，其余扩展通过 CLI 安装到下载目录的专用配置。缺少 VS Code 或 CLI 安装失败时，应用会从 [Open VSX](https://open-vsx.org/) 获取并校验对应平台的 VSIX。rust-analyzer 还可回退到 [官方 GitHub Releases](https://github.com/rust-lang/rust-analyzer/releases)。扩展包只缓存在下载目录的 `.tools/vscode/`，安装 VS Code 后可以从课程管理选择 **在 VS Code 打开**，直接安装缓存的包。AutoCrafter 编辑器始终通过独立的语言服务器提供 LSP 功能。
+OpenCrafter 的安装包只含扩展 ID 和获取逻辑。配置课程语言时，应用优先复用本机 VS Code 已安装的扩展，其余扩展通过 CLI 安装到下载目录的专用配置。缺少 VS Code 或 CLI 安装失败时，应用会从 [Open VSX](https://open-vsx.org/) 获取并校验对应平台的 VSIX。rust-analyzer 还可回退到 [官方 GitHub Releases](https://github.com/rust-lang/rust-analyzer/releases)。扩展包只缓存在下载目录的 `.tools/vscode/`，安装 VS Code 后可以从课程管理选择 **在 VS Code 打开**，直接安装缓存的包。OpenCrafter 编辑器始终通过独立的语言服务器提供 LSP 功能。
 
 同一课程下载目录内，使用相同扩展 ID 的课程共享扩展、缓存和专用 VS Code 配置。移除课程时，可以勾选清理已无其他课程使用的应用安装扩展及缓存。个人 VS Code 扩展和缺少安装来源记录的旧扩展会保留。JavaScript 和 TypeScript 复用 VS Code 内置的语言支持。[VS Code CLI 文档](https://code.visualstudio.com/docs/configure/command-line)
 
@@ -93,14 +93,14 @@ Windows 上在 WSL 中使用 Linux Node.js 运行课程 CLI。构建桌面应用
 开发启动默认使用仓库下的 `courses/`，其中保存下载的 starter、tester、译文和进度，整个目录由 Git 忽略。macOS 默认使用 `.app` 同级的 `courses/`，Windows 默认使用可执行文件同级的 `courses/`，Linux 默认使用应用数据目录下的 `courses/`。安装目录需要额外写权限时，可以在设置中选择可写目录。已保存的目录选择优先。也可以通过环境变量指定默认目录：
 
 ```sh
-AUTOCRAFTER_WORKSPACE="$PWD/courses" \
-  src-tauri/target/release/bundle/macos/AutoCrafter.app/Contents/MacOS/autocrafter
+OPENCRAFTER_WORKSPACE="$PWD/courses" \
+  src-tauri/target/release/bundle/macos/OpenCrafter.app/Contents/MacOS/opencrafter
 ```
 
 ## 项目结构
 
 - [catalog/catalog.json](catalog/catalog.json) 提供离线可用的初始课程。使用 `npm run catalog:generate` 按 [catalog/sources.json](catalog/sources.json) 重新生成它。
-- [src-tauri/src/upstream.rs](src-tauri/src/upstream.rs) 读取官方 GitHub 目录，在工作区的 `.autocrafter/` 保存检查结果。
+- [src-tauri/src/upstream.rs](src-tauri/src/upstream.rs) 读取官方 GitHub 目录，在工作区的 `.opencrafter/` 保存检查结果。
 - [scripts/setup-course.sh](scripts/setup-course.sh) 下载固定提交并准备 starter。[scripts/setup-environment.sh](scripts/setup-environment.sh) 配置工具链和语言服务器。[scripts/course-tools.sh](scripts/course-tools.sh) 加载工作区环境并准备项目依赖。
 - [scripts/run-course.sh](scripts/run-course.sh) 构建并运行官方 tester。
 - [src-tauri/](src-tauri/) 提供工作区文件读写、测试输出和进度保存。[src/](src/) 提供桌面界面。
@@ -129,4 +129,4 @@ Go 基础练习中的 TODO 由学习者完成，开发检查对这些练习运�
 
 ## 许可证
 
-AutoCrafter 的自有代码使用 [MIT 许可证](LICENSE)。课程、starter 与 tester 在本地从上游获取，适用各自的上游条款。项目通过官方 tester 的本地入口运行测试，源码仓库和应用包仅包含 AutoCrafter 自身的集成代码及其常规依赖。 [CodeCrafters Redis 课程](https://github.com/codecrafters-io/build-your-own-redis) · [Redis tester](https://github.com/codecrafters-io/redis-tester)
+OpenCrafter 的自有代码使用 [MIT 许可证](LICENSE)。课程、starter 与 tester 在本地从上游获取，适用各自的上游条款。项目通过官方 tester 的本地入口运行测试，源码仓库和应用包仅包含 OpenCrafter 自身的集成代码及其常规依赖。 [CodeCrafters Redis 课程](https://github.com/codecrafters-io/build-your-own-redis) · [Redis tester](https://github.com/codecrafters-io/redis-tester)

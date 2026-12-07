@@ -140,7 +140,7 @@ impl Profile {
 
     fn upstream_dir(&self, root: &Path) -> PathBuf {
         if self.course.upstream {
-            root.join(".autocrafter")
+            root.join(".opencrafter")
                 .join("checkouts")
                 .join(&self.course.id)
                 .join(format!(
@@ -687,8 +687,8 @@ fn run_script(
     let checkout = platform::checkout_path(root, &profile.upstream_dir(root))?;
     let (mut command, shell_root) = platform::shell(root)?;
     let bootstrap = r#"exec 2>&1
-export AUTOCRAFTER_UPSTREAM_DIR="$1/$2"
-export AUTOCRAFTER_TESTER_REVISION="$3"
+export OPENCRAFTER_UPSTREAM_DIR="$1/$2"
+export OPENCRAFTER_TESTER_REVISION="$3"
 workspace=$1
 shift 3
 set -- "$workspace" "$@"
@@ -696,7 +696,7 @@ set -- "$workspace" "$@"
     let mut child = command
         .arg("-c")
         .arg(format!("{bootstrap}\n{COURSE_TOOLS}\n{script}"))
-        .arg("autocrafter")
+        .arg("opencrafter")
         .arg(shell_root)
         .arg(checkout)
         .arg(&profile.course.tester_revision)
@@ -956,7 +956,7 @@ fn main() {
             let project = Path::new(env!("CARGO_MANIFEST_DIR"))
                 .parent()
                 .expect("project directory");
-            let override_root = std::env::var_os("AUTOCRAFTER_WORKSPACE")
+            let override_root = std::env::var_os("OPENCRAFTER_WORKSPACE")
                 .map(std::path::absolute)
                 .transpose()?;
             let uses_dev_default = cfg!(debug_assertions)
@@ -1043,7 +1043,7 @@ fn main() {
             run_stage
         ])
         .build(tauri::generate_context!())
-        .expect("could not start AutoCrafter")
+        .expect("could not start OpenCrafter")
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit) {
                 app.state::<language_server::LanguageServers>().stop_all();

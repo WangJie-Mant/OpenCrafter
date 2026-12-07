@@ -1,15 +1,42 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { completeAnyWord } from '@codemirror/autocomplete';
-import { Compartment, EditorState } from '@codemirror/state';
-import { keymap } from '@codemirror/view';
-import toolchains from '../catalog/toolchains.json' with { type: 'json' };
+import type { LSPClient } from '@codemirror/lsp-client';
+import { Compartment, EditorState, type Extension } from '@codemirror/state';
+import { keymap, type EditorView } from '@codemirror/view';
+import type { Config as DomPurifyConfig, DOMPurify } from 'dompurify';
+import toolchainsJson from '../catalog/toolchains.json' with { type: 'json' };
 import {
   createMessageBatcher,
   truncateDomFragment,
   wrapLspCompletionSource,
-} from './editor-ux.js';
+  type MessageBatcher,
+} from './editor-ux.ts';
+import type { LspStatus, ToolchainEntry } from './types.ts';
 
-const SANITIZE_CONFIG = {
+const toolchains = toolchainsJson as Record<string, ToolchainEntry>;
+
+interface ServerConnection {
+  id: string;
+  rootUri: string;
+  sourceUri: string;
+}
+
+type ServerEvent =
+  { type: 'message'; data: string } | { type: 'closed'; data?: undefined };
+
+interface LspSession {
+  key: string;
+  view: EditorView;
+  program: string;
+  extension: string | null;
+  closed?: boolean;
+  connection?: ServerConnection;
+  client?: LSPClient;
+  batcher?: MessageBatcher;
+  started?: Promise<void>;
+}
+
+const SANITIZE_CONFIG: DomPurifyConfig & { RETURN_DOM_FRAGMENT: true } = {
   ALLOWED_TAGS: [
     'p',
     'pre',
@@ -33,24 +60,48 @@ const SANITIZE_CONFIG = {
   RETURN_DOM_FRAGMENT: true,
 };
 
-const fallbackExtensions = [
+const fallbackExtensions: Extension[] = [
   EditorState.languageData.of(() => [{ autocomplete: completeAnyWord }]),
 ];
 
-function sanitizeDocHtml(purifier, html) {
+function sanitizeDocHtml(purifier: DOMPurify, html: string): string {
   const fragment = purifier.sanitize(html, SANITIZE_CONFIG);
+  if (!fragment) return '';
   truncateDomFragment(fragment);
   const host = document.createElement('div');
   host.append(fragment);
   return host.innerHTML;
 }
 
-export function createLanguageTools({ reportStatus, openFile }) {
-  const compartment = new Compartment();
-  let active = null;
-  let syncTimer;
+export interface AttachLspTarget {
+  profile: string;
+  root: string;
+  language: string;
+  name: string;
+  force?: boolean;
+}
 
-  function disconnect(session) {
+export interface LanguageTools {
+  compartment: Compartment;
+  fallbackExtensions: Extension[];
+  close(): void;
+  attach(view: EditorView, target: AttachLspTarget): Promise<void>;
+  changed(): void;
+  saved(name: string, text: string): void;
+}
+
+export function createLanguageTools({
+  reportStatus,
+  openFile,
+}: {
+  reportStatus: (status: LspStatus | null) => void;
+  openFile: (name: string) => Promise<EditorView | null>;
+}): LanguageTools {
+  const compartment = new Compartment();
+  let active: LspSession | null = null;
+  let syncTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function disconnect(session: LspSession): void {
     if (session.closed) return;
     session.closed = true;
     session.batcher?.close();
@@ -62,14 +113,14 @@ export function createLanguageTools({ reportStatus, openFile }) {
     }
   }
 
-  function close() {
+  function close(): void {
     clearTimeout(syncTimer);
     if (active) disconnect(active);
     active = null;
     reportStatus(null);
   }
 
-  function unavailable(session) {
+  function unavailable(session: LspSession): void {
     if (session.closed) return;
     disconnect(session);
     if (active === session) {
@@ -85,13 +136,13 @@ export function createLanguageTools({ reportStatus, openFile }) {
     }
   }
 
-  async function start(session, profile) {
-    const events = new Channel();
-    let receiver;
-    events.onmessage = ({ type, data }) => {
+  async function start(session: LspSession, profile: string): Promise<void> {
+    const events = new Channel<ServerEvent>();
+    let receiver: ((message: string) => void) | undefined;
+    events.onmessage = (event) => {
       if (session.closed) return;
-      if (type === 'closed') unavailable(session);
-      if (type === 'message') receiver?.(data);
+      if (event.type === 'closed') unavailable(session);
+      if (event.type === 'message') receiver?.(event.data);
     };
     const [
       {
@@ -108,7 +159,7 @@ export function createLanguageTools({ reportStatus, openFile }) {
       import('dompurify'),
     ]);
     if (session.closed) return;
-    const connection = await invoke('start_language_server', {
+    const connection = await invoke<ServerConnection>('start_language_server', {
       profile,
       events,
     });
@@ -184,7 +235,7 @@ export function createLanguageTools({ reportStatus, openFile }) {
       const key = JSON.stringify([root, profile]);
       if (force || active?.key !== key || active.closed) {
         close();
-        const session = { key, view, program, extension };
+        const session: LspSession = { key, view, program, extension };
         active = session;
         reportStatus({ state: 'starting', program, extension });
         session.started = start(session, profile).catch(() =>
@@ -192,9 +243,16 @@ export function createLanguageTools({ reportStatus, openFile }) {
         );
       }
       const session = active;
+      if (!session) return;
       session.view = view;
       await session.started;
-      if (active === session && session.view === view && !session.closed) {
+      if (
+        active === session &&
+        session.view === view &&
+        !session.closed &&
+        session.connection &&
+        session.client
+      ) {
         const uri = new URL(
           encodeURIComponent(name),
           session.connection.sourceUri,
@@ -210,20 +268,28 @@ export function createLanguageTools({ reportStatus, openFile }) {
       if (!active || active.closed) return;
       clearTimeout(syncTimer);
       syncTimer = setTimeout(() => {
-        if (active?.client?.serverCapabilities && !active.closed)
+        if (active?.client?.serverCapabilities && !active.closed) {
           active.client.sync();
+        }
       }, 150);
     },
     saved(name, text) {
-      const { client, connection, closed } = active ?? {};
-      const options = client?.serverCapabilities?.textDocumentSync?.save;
-      if (!options || closed) return;
+      if (!active || active.closed || !active.client || !active.connection) {
+        return;
+      }
+      const { client, connection } = active;
+      const sync = client.serverCapabilities?.textDocumentSync;
+      const saveOptions =
+        typeof sync === 'object' && sync !== null ? sync.save : undefined;
+      if (!saveOptions) return;
       const uri = new URL(encodeURIComponent(name), connection.sourceUri).href;
       if (!client.workspace.getFile(uri)) return;
       client.sync();
+      const includeText =
+        typeof saveOptions === 'object' && Boolean(saveOptions.includeText);
       client.notification('textDocument/didSave', {
         textDocument: { uri },
-        ...(options.includeText ? { text } : {}),
+        ...(includeText ? { text } : {}),
       });
     },
   };

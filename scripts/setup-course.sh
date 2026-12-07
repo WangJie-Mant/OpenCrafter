@@ -28,7 +28,7 @@ check_runtimes git curl tar
 
 mkdir -p "$workspace"
 workspace=$(CDPATH='' cd -- "$workspace" && pwd)
-upstream=${AUTOCRAFTER_UPSTREAM_DIR:-"$workspace/upstream"}
+upstream=${OPENCRAFTER_UPSTREAM_DIR:-"$workspace/upstream"}
 mkdir -p "$upstream" "$workspace/.tools"
 work=$(mktemp -d "$workspace/.setup-course.XXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -123,8 +123,8 @@ if [ ! -e "$submission" ]; then
       {
         head -n 1 "$launcher"
         cat <<'STARTER'
-if [ -n "${AUTOCRAFTER_SHELL_RUST_BIN:-}" ]; then
-  exec "$AUTOCRAFTER_SHELL_RUST_BIN" "$@"
+if [ -n "${OPENCRAFTER_SHELL_RUST_BIN:-}" ]; then
+  exec "$OPENCRAFTER_SHELL_RUST_BIN" "$@"
 fi
 STARTER
         tail -n +2 "$launcher"

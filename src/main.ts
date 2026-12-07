@@ -1,7 +1,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { basicSetup, EditorView } from 'codemirror';
 import { autocompletion } from '@codemirror/autocomplete';
-import { Compartment, EditorState } from '@codemirror/state';
+import { Compartment, EditorState, type Extension } from '@codemirror/state';
 import { keymap, tooltips } from '@codemirror/view';
 import {
   defaultHighlightStyle,
@@ -9,8 +9,12 @@ import {
   syntaxHighlighting,
 } from '@codemirror/language';
 import { oneDarkHighlightStyle } from '@codemirror/theme-one-dark';
-import { createCourseManager } from './course-manager.js';
-import { createLanguageTools } from './editor-lsp.js';
+import {
+  createCourseManager,
+  type DownloadCallbacks,
+  type RelocateRequest,
+} from './course-manager.ts';
+import { createLanguageTools } from './editor-lsp.ts';
 import {
   createEditorTooltipSpace,
   EDITOR_INDENT_UNIT,
@@ -18,34 +22,54 @@ import {
   indentWithSpaces,
   outdentWithSpaces,
   positionCompletionInfo,
-} from './editor-ux.js';
+} from './editor-ux.ts';
 import {
   normalizeCourseLanguage,
   normalizeUiLanguage,
   resolveCourseLanguage,
   translate,
-} from './i18n.js';
-import { createSettingsDialog } from './settings-dialog.js';
-import { createSetupProgressView } from './setup-progress.js';
-import { createTerminalLogView } from './terminal-log.js';
+} from './i18n.ts';
+import { createSettingsDialog } from './settings-dialog.ts';
+import { createSetupProgressView } from './setup-progress.ts';
+import { createTerminalLogView } from './terminal-log.ts';
+import type {
+  Course,
+  CourseCatalogResponse,
+  CourseLanguage,
+  CourseLanguagePreference,
+  CourseStage,
+  CourseTrack,
+  DocumentTranslationSelection,
+  DownloadMethod,
+  LspStatus,
+  ResolvedTheme,
+  StageContent,
+  TestRunResult,
+  ThemePreference,
+  TranslatorFn,
+  UiLanguage,
+  UpstreamSearchResponse,
+  WorkspaceOption,
+  WorkspaceStatus,
+} from './types.ts';
 import './style.css';
 
 const STORAGE = {
-  profile: 'autocrafter-profile',
-  sidebar: 'autocrafter-sidebar',
-  outputOpen: 'autocrafter-output-open',
-  outputHeight: 'autocrafter-output-height',
-  splitRatio: 'autocrafter-split-ratio',
-  uiLanguage: 'autocrafter-ui-language',
-  courseLanguage: 'autocrafter-course-language',
-  theme: 'autocrafter-theme',
-  downloadMethod: 'autocrafter-download-method',
+  profile: 'opencrafter-profile',
+  sidebar: 'opencrafter-sidebar',
+  outputOpen: 'opencrafter-output-open',
+  outputHeight: 'opencrafter-output-height',
+  splitRatio: 'opencrafter-split-ratio',
+  uiLanguage: 'opencrafter-ui-language',
+  courseLanguage: 'opencrafter-course-language',
+  theme: 'opencrafter-theme',
+  downloadMethod: 'opencrafter-download-method',
 };
 
 const DEFAULT_SPLIT = 42;
 const DEFAULT_OUTPUT_HEIGHT = 210;
 
-document.querySelector('#app').innerHTML = `
+document.querySelector('#app')!.innerHTML = `
   <header class="topbar">
     <div class="topbar-left">
       <button id="toggle-sidebar" class="icon-btn" type="button" aria-expanded="true">
@@ -54,9 +78,9 @@ document.querySelector('#app').innerHTML = `
           <path d="M5.5 2.5v11" stroke="currentColor" stroke-width="1.4"/>
         </svg>
       </button>
-      <div class="brand" aria-label="AutoCrafter">
+      <div class="brand" aria-label="OpenCrafter">
         <span class="brand-mark" aria-hidden="true">›_</span>
-        <span class="brand-name">AutoCrafter</span>
+        <span class="brand-name">OpenCrafter</span>
       </div>
       <span class="topbar-sep" aria-hidden="true"></span>
       <div class="course-entry-group">
@@ -237,12 +261,13 @@ document.querySelector('#app').innerHTML = `
   </div>
 `;
 
-const byId = (id) => document.getElementById(id);
+const byId = <T extends HTMLElement = HTMLElement>(id: string): T =>
+  document.getElementById(id) as T;
 const readOnly = new Compartment();
 const editorTheme = new Compartment();
 const colorSchemeMedia = window.matchMedia('(prefers-color-scheme: light)');
 
-const languageExtensions = {
+const languageExtensions: Record<string, () => Promise<Extension>> = {
   rust: () => import('@codemirror/lang-rust').then(({ rust }) => rust()),
   typescript: () =>
     import('@codemirror/lang-javascript').then(({ javascript }) =>
@@ -257,15 +282,56 @@ const languageExtensions = {
     ),
 };
 
-function normalizeTheme(value) {
+function normalizeTheme(value: string | null | undefined): ThemePreference {
   return value === 'light' || value === 'system' ? value : 'dark';
 }
 
-function normalizeDownloadMethod(value) {
+function normalizeDownloadMethod(
+  value: string | null | undefined,
+): DownloadMethod {
   return value === 'https' ? 'https' : 'ssh';
 }
 
-const model = {
+interface AppModel {
+  catalog: Course[];
+  installed: Set<string>;
+  archived: Set<string>;
+  vscode: Set<string>;
+  vscodeCached: Set<string>;
+  workspaceRoot: string;
+  profile: string;
+  course: Course | null;
+  language: CourseLanguage | null;
+  track: string;
+  openTracks: Set<string>;
+  filter: string;
+  coursePopoverFilter: string;
+  openPicker: 'course' | 'language' | null;
+  ready: boolean;
+  stages: CourseStage[];
+  completed: string[];
+  files: string[];
+  stage: string | null;
+  file: string | null;
+  editor: EditorView | null;
+  saved: string;
+  busy: boolean;
+  installingLsp: boolean;
+  loadingFile: boolean;
+  setupActive: boolean;
+  setupFailed: boolean;
+  outputOpen: boolean;
+  sidebarCollapsed: boolean;
+  uiLanguage: UiLanguage;
+  courseLanguage: CourseLanguagePreference;
+  llmTranslation: DocumentTranslationSelection | null;
+  theme: ThemePreference;
+  downloadMethod: DownloadMethod;
+  resultKey: string;
+  resultKind: string;
+}
+
+const model: AppModel = {
   catalog: [],
   installed: new Set(),
   archived: new Set(),
@@ -308,13 +374,14 @@ const model = {
   resultKind: '',
 };
 
-const t = (key, params) => translate(model.uiLanguage, key, params);
-let languageToolStatus = null;
-function renderLanguageToolStatus() {
+const t: TranslatorFn = (key, params) =>
+  translate(model.uiLanguage, key, params);
+let languageToolStatus: LspStatus | null = null;
+function renderLanguageToolStatus(): void {
   const container = byId('language-support');
   const pill = byId('language-server-state');
   const label = byId('language-server-label');
-  const installBtn = byId('install-language-support');
+  const installBtn = byId<HTMLButtonElement>('install-language-support');
   container.hidden = !languageToolStatus;
   if (!languageToolStatus) return;
 
@@ -376,14 +443,14 @@ const terminalLog = createTerminalLogView(byId('log'), {
 const isDirty = () =>
   Boolean(model.editor && model.editor.state.doc.toString() !== model.saved);
 
-function resolvedTheme() {
+function resolvedTheme(): ResolvedTheme {
   if (model.theme === 'system') {
     return colorSchemeMedia.matches ? 'light' : 'dark';
   }
   return model.theme;
 }
 
-function editorThemeExtensions() {
+function editorThemeExtensions(): Extension[] {
   const isDark = resolvedTheme() === 'dark';
   return [
     EditorView.darkTheme.of(isDark),
@@ -391,7 +458,7 @@ function editorThemeExtensions() {
   ];
 }
 
-function applyTheme(theme = model.theme) {
+function applyTheme(theme: ThemePreference = model.theme): void {
   model.theme = normalizeTheme(theme);
   localStorage.setItem(STORAGE.theme, model.theme);
   const resolved = resolvedTheme();
@@ -409,7 +476,7 @@ colorSchemeMedia.addEventListener('change', () => {
   if (model.theme === 'system') applyTheme('system');
 });
 
-function currentTrack() {
+function currentTrack(): CourseTrack | null {
   if (!model.course) return null;
   return (
     model.course.tracks.find((item) => item.id === model.track) ??
@@ -417,14 +484,14 @@ function currentTrack() {
   );
 }
 
-function setSidebarCollapsed(collapsed) {
+function setSidebarCollapsed(collapsed: boolean): void {
   model.sidebarCollapsed = collapsed;
   byId('app').classList.toggle('sidebar-collapsed', collapsed);
   byId('toggle-sidebar').setAttribute('aria-expanded', String(!collapsed));
   localStorage.setItem(STORAGE.sidebar, collapsed ? '1' : '0');
 }
 
-function setOutputOpen(open) {
+function setOutputOpen(open: boolean): void {
   model.outputOpen = open;
   byId('output').classList.toggle('is-open', open);
   byId('log').hidden = !open;
@@ -433,20 +500,20 @@ function setOutputOpen(open) {
   localStorage.setItem(STORAGE.outputOpen, open ? '1' : '0');
 }
 
-function applySplitRatio(percent) {
+function applySplitRatio(percent: number): number {
   const clamped = Math.min(68, Math.max(24, percent));
   byId('workbench').style.setProperty('--split-left', `${clamped}%`);
   return clamped;
 }
 
-function applyOutputHeight(px) {
+function applyOutputHeight(px: number): number {
   const maxHeight = Math.max(240, Math.round(window.innerHeight * 0.62));
   const clamped = Math.min(maxHeight, Math.max(110, px));
   byId('output').style.setProperty('--output-height', `${clamped}px`);
   return clamped;
 }
 
-function closePickers(restoreFocus = false) {
+function closePickers(restoreFocus = false): void {
   const active = model.openPicker;
   if (!active) return;
   model.openPicker = null;
@@ -459,7 +526,7 @@ function closePickers(restoreFocus = false) {
   }
 }
 
-function openPicker(kind) {
+function openPicker(kind: 'course' | 'language'): void {
   if (model.busy || model.loadingFile) return;
   if (model.openPicker === kind) {
     closePickers();
@@ -469,7 +536,7 @@ function openPicker(kind) {
   model.openPicker = kind;
   if (kind === 'course') {
     model.coursePopoverFilter = '';
-    const searchInput = byId('course-popover-search');
+    const searchInput = byId<HTMLInputElement>('course-popover-search');
     searchInput.value = '';
     renderCoursePopover();
     byId('course-popover').hidden = false;
@@ -478,7 +545,7 @@ function openPicker(kind) {
       searchInput.focus();
     } else {
       byId('course-popover-list')
-        .querySelector('[aria-selected="true"]')
+        .querySelector<HTMLElement>('[aria-selected="true"]')
         ?.focus();
     }
   } else {
@@ -486,15 +553,15 @@ function openPicker(kind) {
     byId('language-popover').hidden = false;
     byId('language-trigger').setAttribute('aria-expanded', 'true');
     byId('language-popover-list')
-      .querySelector('[aria-selected="true"]')
+      .querySelector<HTMLElement>('[aria-selected="true"]')
       ?.focus();
   }
 }
 
-function renderCoursePopover() {
+function renderCoursePopover(): void {
   const listEl = byId('course-popover-list');
   const searchWrap = byId('course-popover-search-wrap');
-  const searchInput = byId('course-popover-search');
+  const searchInput = byId<HTMLInputElement>('course-popover-search');
   searchInput.placeholder = t('topbar.courseFilterPlaceholder');
   searchInput.setAttribute('aria-label', t('topbar.courseFilterPlaceholder'));
   searchWrap.hidden = model.catalog.length <= 5;
@@ -582,13 +649,15 @@ function renderLanguagePopover() {
     return;
   }
 
-  const languages = model.course.languages;
+  const activeCourse = model.course;
+  const activeLanguage = model.language;
+  const languages = activeCourse.languages;
   listEl.classList.toggle('is-grid', languages.length >= 8);
 
   const nodes = languages.map((language) => {
-    const id = `${model.course.id}-${language.id}`;
+    const id = `${activeCourse.id}-${language.id}`;
     const installed = model.installed.has(id);
-    const isActive = language.id === model.language.id;
+    const isActive = language.id === activeLanguage.id;
 
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -622,9 +691,9 @@ function renderLanguagePopover() {
   listEl.replaceChildren(...nodes);
 }
 
-function renderTopSwitchers() {
-  const courseTrigger = byId('course-trigger');
-  const langTrigger = byId('language-trigger');
+function renderTopSwitchers(): void {
+  const courseTrigger = byId<HTMLButtonElement>('course-trigger');
+  const langTrigger = byId<HTMLButtonElement>('language-trigger');
   if (!model.course || !model.language) {
     byId('course-trigger-label').textContent = '';
     byId('language-trigger-label').textContent = '';
@@ -666,21 +735,24 @@ function updateControls() {
     (stage) => stage.slug === model.stage,
   );
 
-  byId('save').disabled = unavailable || !dirty;
-  byId('run').disabled =
+  byId<HTMLButtonElement>('save').disabled = unavailable || !dirty;
+  byId<HTMLButtonElement>('run').disabled =
     unavailable || !model.ready || !model.stage || !model.file;
-  byId('prev-stage').disabled =
+  byId<HTMLButtonElement>('prev-stage').disabled =
     unavailable || !model.ready || currentIndex <= 0;
-  byId('next-stage').disabled =
+  byId<HTMLButtonElement>('next-stage').disabled =
     unavailable ||
     !model.ready ||
     currentIndex < 0 ||
     currentIndex >= model.stages.length - 1;
-  byId('new-file').disabled = unavailable || !model.ready;
-  byId('prepare').disabled = unavailable;
-  byId('add-course').disabled = unavailable || !model.catalog.length;
-  byId('course-trigger').disabled = unavailable || !model.catalog.length;
-  byId('language-trigger').disabled = unavailable || !model.course;
+  byId<HTMLButtonElement>('new-file').disabled = unavailable || !model.ready;
+  byId<HTMLButtonElement>('prepare').disabled = unavailable;
+  byId<HTMLButtonElement>('add-course').disabled =
+    unavailable || !model.catalog.length;
+  byId<HTMLButtonElement>('course-trigger').disabled =
+    unavailable || !model.catalog.length;
+  byId<HTMLButtonElement>('language-trigger').disabled =
+    unavailable || !model.course;
   byId('prepare').textContent = model.busy
     ? t('setup.workingBtn')
     : model.setupFailed
@@ -689,12 +761,14 @@ function updateControls() {
         ? t('setup.restoreBtn')
         : t('setup.downloadBtn');
   byId('setup-actions').hidden = model.setupActive && !model.setupFailed;
-  byId('workspace-folder').disabled = unavailable || !model.ready;
+  byId<HTMLButtonElement>('workspace-folder').disabled =
+    unavailable || !model.ready;
 
   if (unavailable) closePickers();
   renderLanguageToolStatus();
 
-  for (const tab of byId('file-tabs').children) {
+  for (const child of Array.from(byId('file-tabs').children)) {
+    const tab = child as HTMLButtonElement;
     const isActive = tab.dataset.file === model.file;
     tab.classList.toggle('is-dirty', isActive && dirty);
     tab.disabled = unavailable;
@@ -707,7 +781,7 @@ function updateControls() {
   }
 }
 
-function setResultStatus(key, kind = '') {
+function setResultStatus(key: string, kind = ''): void {
   model.resultKey = key;
   model.resultKind = kind;
   const el = byId('result');
@@ -715,17 +789,17 @@ function setResultStatus(key, kind = '') {
   el.className = kind;
 }
 
-function appendLog(text) {
+function appendLog(text: string): void {
   terminalLog.append(text);
 }
 
-function commandLog() {
-  const channel = new Channel();
+function commandLog(): Channel<string> {
+  const channel = new Channel<string>();
   channel.onmessage = appendLog;
   return channel;
 }
 
-function showError(error) {
+function showError(error: unknown): void {
   setOutputOpen(true);
   setResultStatus('output.error', 'error');
   terminalLog.appendError(error);
@@ -850,13 +924,16 @@ function renderNavigation() {
   activeButton?.scrollIntoView({ block: 'nearest' });
 
   byId('progress-label').textContent = `${totalDone} / ${totalStages}`;
-  byId('progress').max = Math.max(1, totalStages);
-  byId('progress').value = totalDone;
+  const progressBar = byId<HTMLProgressElement>('progress');
+  progressBar.max = Math.max(1, totalStages);
+  progressBar.value = totalDone;
 
   const current = model.stages.findIndex((stage) => stage.slug === model.stage);
   const nextStage = model.stages[current + 1];
   const canAdvance =
-    current >= 0 && Boolean(nextStage) && model.completed.includes(model.stage);
+    current >= 0 &&
+    Boolean(nextStage) &&
+    Boolean(model.stage && model.completed.includes(model.stage));
 
   byId('stage-next-wrap').hidden = !canAdvance;
   byId('output-next').hidden = !canAdvance;
@@ -881,10 +958,12 @@ function updateStageCounter() {
   });
 }
 
-async function selectStage(slug, trackId) {
+async function selectStage(slug: string, trackId?: string): Promise<void> {
   if (model.busy || !model.course) return;
   const ownerTrack =
-    (trackId && model.course.tracks.find((item) => item.id === trackId)) ??
+    (trackId
+      ? model.course.tracks.find((item) => item.id === trackId)
+      : undefined) ??
     model.course.tracks.find((item) =>
       item.stages.some((stage) => stage.slug === slug),
     );
@@ -907,11 +986,23 @@ const courseLocale = () =>
   resolveCourseLanguage(model.courseLanguage, model.uiLanguage);
 let instructionRequest = 0;
 
-let displayedLesson = null;
-let translatingLesson = null;
-let translationError = null;
+interface LessonContext {
+  profile: string;
+  slug: string | null;
+  locale: UiLanguage;
+  workspaceRoot: string;
+  key: string;
+}
 
-function lessonContext() {
+interface DisplayedLesson extends LessonContext {
+  content: StageContent;
+}
+
+let displayedLesson: DisplayedLesson | null = null;
+let translatingLesson: string | null = null;
+let translationError: { key: string; message: string } | null = null;
+
+function lessonContext(): LessonContext {
   const { profile, stage: slug, workspaceRoot } = model;
   const locale = courseLocale();
   return {
@@ -923,15 +1014,18 @@ function lessonContext() {
   };
 }
 
-function updateStageTranslation() {
+function updateStageTranslation(): void {
   const context = lessonContext();
   const lesson = displayedLesson?.content;
   const isCurrent = displayedLesson?.key === context.key;
-  const fallback = lesson && lesson.language !== displayedLesson.locale;
-  const canTranslate =
-    model.llmTranslation && (fallback || lesson?.machineTranslated);
+  const fallback = Boolean(
+    lesson && displayedLesson && lesson.language !== displayedLesson.locale,
+  );
+  const canTranslate = Boolean(
+    model.llmTranslation && (fallback || lesson?.machineTranslated),
+  );
   const note = byId('stage-language-note');
-  const action = byId('translate-stage');
+  const action = byId<HTMLButtonElement>('translate-stage');
   const error = byId('stage-translation-error');
 
   note.hidden = !fallback && !lesson?.machineTranslated;
@@ -960,7 +1054,11 @@ function updateStageTranslation() {
   error.hidden = !error.textContent;
 }
 
-function displayLesson(context, content, renderMarkdown) {
+function displayLesson(
+  context: LessonContext,
+  content: StageContent,
+  renderMarkdown: (markdown: string) => string,
+): void {
   const stageChanged = displayedLesson?.slug !== context.slug;
   displayedLesson = { ...context, content };
   byId('stage-title').textContent = content.title;
@@ -1003,8 +1101,8 @@ async function loadStageInstructions() {
     request === instructionRequest && lessonContext().key === key;
   try {
     const [content, { renderStageMarkdown }] = await Promise.all([
-      invoke('read_stage', { profile, slug, locale }),
-      import('./stage-markdown.js'),
+      invoke<StageContent>('read_stage', { profile, slug, locale }),
+      import('./stage-markdown.ts'),
     ]);
     if (current()) {
       displayLesson(
@@ -1041,13 +1139,13 @@ async function translateStage() {
   updateStageTranslation();
   try {
     const [content, { renderStageMarkdown }] = await Promise.all([
-      invoke('translate_stage', {
+      invoke<StageContent>('translate_stage', {
         profile,
         slug,
         locale,
         refresh: displayedLesson.content.machineTranslated,
       }),
-      import('./stage-markdown.js'),
+      import('./stage-markdown.ts'),
     ]);
     if (lessonContext().key === key) {
       instructionRequest += 1;
@@ -1091,8 +1189,10 @@ function renderFiles() {
     ?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
 }
 
-async function editorFor(code, name) {
-  const language = (await languageExtensions[model.language.id]?.()) ?? [];
+async function editorFor(code: string, name: string): Promise<void> {
+  if (!model.language) return;
+  const languageId = model.language.id;
+  const language = (await languageExtensions[languageId]?.()) ?? [];
   model.editor?.destroy();
   model.editor = new EditorView({
     doc: code,
@@ -1146,13 +1246,13 @@ async function editorFor(code, name) {
   void languageTools.attach(model.editor, {
     profile: model.profile,
     root: model.workspaceRoot,
-    language: model.language.id,
+    language: languageId,
     name,
   });
 }
 
-async function saveSource() {
-  if (!model.file || !isDirty()) return;
+async function saveSource(): Promise<void> {
+  if (!model.file || !model.editor || !isDirty()) return;
   const content = model.editor.state.doc.toString();
   await invoke('save_source', {
     profile: model.profile,
@@ -1164,13 +1264,16 @@ async function saveSource() {
   languageTools.saved(model.file, content);
 }
 
-async function selectFile(name) {
+async function selectFile(name: string | undefined): Promise<void> {
   if (!name || name === model.file || model.busy || model.loadingFile) return;
   model.loadingFile = true;
   updateControls();
   try {
     await saveSource();
-    const code = await invoke('read_source', { profile: model.profile, name });
+    const code = await invoke<string>('read_source', {
+      profile: model.profile,
+      name,
+    });
     await editorFor(code, name);
     model.file = name;
     model.saved = code;
@@ -1183,7 +1286,7 @@ async function selectFile(name) {
   }
 }
 
-function workspaceOptions() {
+function workspaceOptions(): WorkspaceOption[] {
   return model.catalog.flatMap((course) =>
     course.languages.map((language) => ({
       id: `${course.id}-${language.id}`,
@@ -1193,7 +1296,7 @@ function workspaceOptions() {
   );
 }
 
-function applyStatus(status) {
+function applyStatus(status: WorkspaceStatus): void {
   Object.assign(model, {
     ready: status.ready,
     completed: status.completed,
@@ -1216,7 +1319,7 @@ function applyStatus(status) {
   updateControls();
 }
 
-async function openInitialTrack(id) {
+async function openInitialTrack(id: string): Promise<void> {
   if (!model.course || model.busy) return;
   const track =
     model.course.tracks.find((item) => item.id === id) ??
@@ -1235,7 +1338,7 @@ async function openInitialTrack(id) {
   }
 }
 
-async function activateWorkspace(id, reload = false) {
+async function activateWorkspace(id: string, reload = false): Promise<void> {
   if (model.busy || model.loadingFile || (!reload && model.profile === id))
     return;
   const option = workspaceOptions().find((item) => item.id === id);
@@ -1243,10 +1346,10 @@ async function activateWorkspace(id, reload = false) {
 
   model.busy = true;
   updateControls();
-  let status;
+  let status: WorkspaceStatus;
   try {
     await saveSource();
-    status = await invoke('workspace_status', { profile: id });
+    status = await invoke<WorkspaceStatus>('workspace_status', { profile: id });
   } finally {
     model.busy = false;
     updateControls();
@@ -1267,10 +1370,11 @@ async function activateWorkspace(id, reload = false) {
     setupFailed: false,
   });
   byId('setup-progress-wrap').hidden = true;
-  byId('stage-filter').value = '';
+  byId<HTMLInputElement>('stage-filter').value = '';
   byId('file-form').hidden = true;
   byId('file-error').textContent = '';
-  byId('filename').placeholder = `server.${language.extension}`;
+  byId<HTMLInputElement>('filename').placeholder =
+    `server.${language.extension}`;
   byId('source-folder-label').textContent =
     `${language.entry.split('/').slice(0, -1).join('/')}/`;
   byId('setup-title').textContent = `${course.shortName} · ${language.title}`;
@@ -1285,7 +1389,7 @@ async function activateWorkspace(id, reload = false) {
   ]);
 }
 
-function stepStage(delta) {
+function stepStage(delta: number): void {
   const track = currentTrack();
   if (!track) return;
   const index = track.stages.findIndex((stage) => stage.slug === model.stage);
@@ -1293,7 +1397,7 @@ function stepStage(delta) {
   if (target) void selectStage(target.slug, track.id);
 }
 
-function setupDragSplitters() {
+function setupDragSplitters(): void {
   const vertical = byId('splitter-v');
   vertical.addEventListener('pointerdown', (event) => {
     event.preventDefault();
@@ -1303,7 +1407,7 @@ function setupDragSplitters() {
     vertical.setPointerCapture(event.pointerId);
     document.body.classList.add('is-resizing-col');
 
-    const onMove = (moveEvent) => {
+    const onMove = (moveEvent: PointerEvent) => {
       const pct = ((moveEvent.clientX - rect.left) / rect.width) * 100;
       const saved = applySplitRatio(pct);
       localStorage.setItem(STORAGE.splitRatio, String(Math.round(saved)));
@@ -1332,7 +1436,7 @@ function setupDragSplitters() {
     horizontal.setPointerCapture(event.pointerId);
     document.body.classList.add('is-resizing-row');
 
-    const onMove = (moveEvent) => {
+    const onMove = (moveEvent: PointerEvent) => {
       const next = applyOutputHeight(
         startHeight + (startY - moveEvent.clientY),
       );
@@ -1372,8 +1476,9 @@ function applyTranslations() {
   byId('open-settings').title = t('topbar.settingsTitle');
 
   byId('progress-title').textContent = t('sidebar.progress');
-  byId('stage-filter').placeholder = t('sidebar.filterPlaceholder');
-  byId('stage-filter').setAttribute('aria-label', t('sidebar.filterAria'));
+  const stageFilterInput = byId<HTMLInputElement>('stage-filter');
+  stageFilterInput.placeholder = t('sidebar.filterPlaceholder');
+  stageFilterInput.setAttribute('aria-label', t('sidebar.filterAria'));
   byId('workspace-folder-label').textContent = t('sidebar.openFolder');
 
   byId('continue-prefix').textContent = t('editor.continueTo');
@@ -1458,7 +1563,13 @@ async function installLanguageSupport() {
     updateControls();
   }
 
-  if (installed && model.profile === profile && model.editor && model.file) {
+  if (
+    installed &&
+    model.profile === profile &&
+    model.editor &&
+    model.file &&
+    model.language
+  ) {
     void languageTools.attach(model.editor, {
       profile: model.profile,
       root: model.workspaceRoot,
@@ -1469,7 +1580,7 @@ async function installLanguageSupport() {
   }
 }
 
-async function save() {
+async function save(): Promise<void> {
   if (model.busy || model.loadingFile || !isDirty()) return;
   model.busy = true;
   updateControls();
@@ -1483,8 +1594,8 @@ async function save() {
   }
 }
 
-async function run() {
-  if (byId('run').disabled) return;
+async function run(): Promise<void> {
+  if (byId<HTMLButtonElement>('run').disabled) return;
   const slug = model.stage;
   model.busy = true;
   setOutputOpen(true);
@@ -1493,7 +1604,7 @@ async function run() {
   updateControls();
   try {
     await saveSource();
-    const result = await invoke('run_stage', {
+    const result = await invoke<TestRunResult>('run_stage', {
       profile: model.profile,
       slug,
       log: commandLog(),
@@ -1513,7 +1624,7 @@ async function run() {
   }
 }
 
-async function prepare() {
+async function prepare(): Promise<void> {
   if (model.archived.has(model.profile)) {
     await manageLocal(() =>
       invoke('manage_download', { profile: model.profile, restore: true }),
@@ -1527,13 +1638,13 @@ async function prepare() {
   setupProgressView.reset();
   updateControls();
 
-  const channel = new Channel();
+  const channel = new Channel<string>();
   channel.onmessage = (chunk) => setupProgressView.appendLog(chunk);
 
-  let status;
-  let warnings;
+  let status: WorkspaceStatus | undefined;
+  let warnings: string[] | undefined;
   try {
-    warnings = await invoke('prepare_workspace', {
+    warnings = await invoke<string[]>('prepare_workspace', {
       profile: model.profile,
       log: channel,
     });
@@ -1543,7 +1654,9 @@ async function prepare() {
       detailKey: 'setup.stepOpening',
     });
     await refreshCatalog();
-    status = await invoke('workspace_status', { profile: model.profile });
+    status = await invoke<WorkspaceStatus>('workspace_status', {
+      profile: model.profile,
+    });
   } catch (error) {
     model.setupFailed = true;
     setupProgressView.setError(error);
@@ -1575,20 +1688,23 @@ async function prepare() {
   }
 }
 
-function closeFileForm() {
+function closeFileForm(): void {
   byId('file-form').hidden = true;
   byId('file-error').textContent = '';
-  byId('filename').value = '';
+  byId<HTMLInputElement>('filename').value = '';
 }
 
 byId('course-trigger').addEventListener('click', () => openPicker('course'));
 byId('language-trigger').addEventListener('click', () =>
   openPicker('language'),
 );
-byId('course-popover-search').addEventListener('input', (event) => {
-  model.coursePopoverFilter = event.target.value;
-  renderCoursePopover();
-});
+byId<HTMLInputElement>('course-popover-search').addEventListener(
+  'input',
+  (event) => {
+    model.coursePopoverFilter = (event.target as HTMLInputElement).value;
+    renderCoursePopover();
+  },
+);
 
 for (const popoverId of ['course-popover', 'language-popover']) {
   byId(popoverId).addEventListener('keydown', (event) => {
@@ -1599,11 +1715,14 @@ for (const popoverId of ['course-popover', 'language-popover']) {
     }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
     const items = [
-      ...byId(popoverId).querySelectorAll('.picker-option:not(:disabled)'),
+      ...byId(popoverId).querySelectorAll<HTMLElement>(
+        '.picker-option:not(:disabled)',
+      ),
     ];
     if (!items.length) return;
     event.preventDefault();
-    const idx = items.indexOf(document.activeElement);
+    const activeEl = document.activeElement as HTMLElement | null;
+    const idx = activeEl ? items.indexOf(activeEl) : -1;
     const delta = event.key === 'ArrowDown' ? 1 : -1;
     const next =
       idx < 0
@@ -1616,7 +1735,10 @@ for (const popoverId of ['course-popover', 'language-popover']) {
 }
 
 document.addEventListener('pointerdown', (event) => {
-  if (model.openPicker && !event.target.closest('.picker')) {
+  if (
+    model.openPicker &&
+    (!(event.target instanceof Element) || !event.target.closest('.picker'))
+  ) {
     closePickers();
   }
 });
@@ -1643,11 +1765,13 @@ byId('clear-log').addEventListener('click', () => {
   if (!model.busy) setResultStatus('output.ready');
 });
 
-for (const button of document.querySelectorAll('#log-filters .output-filter')) {
+for (const button of document.querySelectorAll<HTMLButtonElement>(
+  '#log-filters .output-filter',
+)) {
   button.addEventListener('click', () => {
-    const next = button.dataset.filter;
+    const next = button.dataset.filter ?? 'all';
     terminalLog.setFilter(next);
-    for (const item of document.querySelectorAll(
+    for (const item of document.querySelectorAll<HTMLButtonElement>(
       '#log-filters .output-filter',
     )) {
       const selected = item.dataset.filter === next;
@@ -1657,15 +1781,15 @@ for (const button of document.querySelectorAll('#log-filters .output-filter')) {
   });
 }
 
-byId('stage-filter').addEventListener('input', (event) => {
-  model.filter = event.target.value;
+byId<HTMLInputElement>('stage-filter').addEventListener('input', (event) => {
+  model.filter = (event.target as HTMLInputElement).value;
   renderNavigation();
 });
-byId('stage-filter').addEventListener('keydown', (event) => {
+byId<HTMLInputElement>('stage-filter').addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && model.filter) {
     event.preventDefault();
     model.filter = '';
-    event.target.value = '';
+    (event.target as HTMLInputElement).value = '';
     renderNavigation();
   }
 });
@@ -1674,7 +1798,7 @@ byId('new-file').addEventListener('click', () => {
   const form = byId('file-form');
   form.hidden = false;
   byId('file-error').textContent = '';
-  byId('filename').focus();
+  byId<HTMLInputElement>('filename').focus();
 });
 byId('cancel-file').addEventListener('click', closeFileForm);
 byId('filename').addEventListener('keydown', (event) => {
@@ -1687,7 +1811,7 @@ byId('filename').addEventListener('keydown', (event) => {
 byId('file-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   if (model.busy || model.loadingFile) return;
-  const input = byId('filename');
+  const input = byId<HTMLInputElement>('filename');
   const name = input.value.trim();
   byId('file-error').textContent = '';
   model.busy = true;
@@ -1697,7 +1821,9 @@ byId('file-form').addEventListener('submit', async (event) => {
     await saveSource();
     await invoke('create_source', { profile: model.profile, name });
     model.files = (
-      await invoke('workspace_status', { profile: model.profile })
+      await invoke<WorkspaceStatus>('workspace_status', {
+        profile: model.profile,
+      })
     ).files;
     created = true;
     closeFileForm();
@@ -1712,7 +1838,8 @@ byId('file-form').addEventListener('submit', async (event) => {
 });
 
 byId('description').addEventListener('click', (event) => {
-  const link = event.target.closest('a[href]');
+  const link =
+    event.target instanceof Element ? event.target.closest('a[href]') : null;
   if (!link) return;
   event.preventDefault();
   invoke('open_reference', { url: link.getAttribute('href') }).catch(showError);
@@ -1741,8 +1868,9 @@ document.addEventListener('keydown', (event) => {
   } else if (key === 'k') {
     event.preventDefault();
     setSidebarCollapsed(false);
-    byId('stage-filter').focus();
-    byId('stage-filter').select();
+    const filterInput = byId<HTMLInputElement>('stage-filter');
+    filterInput.focus();
+    filterInput.select();
   } else if (key === ',') {
     event.preventDefault();
     settingsDialog.open('general');
@@ -1760,15 +1888,15 @@ byId('workspace-folder').addEventListener('click', () =>
   invoke('open_workspace', { profile: model.profile }).catch(showError),
 );
 
-async function refreshCatalog() {
+async function refreshCatalog(): Promise<void> {
   const {
     courses,
-    installed,
-    archived,
+    installed = [],
+    archived = [],
     vscode = [],
     vscodeCached = [],
     root,
-  } = await invoke('course_catalog');
+  } = await invoke<CourseCatalogResponse>('course_catalog');
   model.catalog = courses;
   model.installed = new Set(installed);
   model.archived = new Set(archived);
@@ -1778,11 +1906,11 @@ async function refreshCatalog() {
   settingsDialog.refresh();
 }
 
-async function manageLocal(action) {
+async function manageLocal(action: () => Promise<unknown>): Promise<void> {
   if (model.busy || model.loadingFile) return;
   model.busy = true;
   updateControls();
-  let changed;
+  let changed: unknown;
   try {
     await saveSource();
     changed = await action();
@@ -1799,7 +1927,7 @@ async function manageLocal(action) {
   }
 }
 
-async function inspectCourse(id) {
+async function inspectCourse(id: string): Promise<void> {
   if (model.busy || model.loadingFile) return;
   model.busy = true;
   updateControls();
@@ -1813,15 +1941,17 @@ async function inspectCourse(id) {
   }
 }
 
-async function relocateCourse(target) {
+async function relocateCourse(
+  target: RelocateRequest,
+): Promise<string[] | undefined> {
   if (model.busy || model.loadingFile) return;
   model.busy = true;
   updateControls();
-  let affectsActive;
-  let warnings;
+  let affectsActive: boolean;
+  let warnings: string[] | undefined;
   try {
     await saveSource();
-    warnings = await invoke('manage_download', target);
+    warnings = await invoke<string[]>('manage_download', { ...target });
     await refreshCatalog();
     renderTopSwitchers();
     affectsActive =
@@ -1836,16 +1966,19 @@ async function relocateCourse(target) {
   return warnings;
 }
 
-async function downloadAndOpenCourse(id, { onLog, onPhase }) {
+async function downloadAndOpenCourse(
+  id: string,
+  { onLog, onPhase }: DownloadCallbacks,
+): Promise<string[] | undefined> {
   if (model.busy || model.loadingFile) return;
   model.busy = true;
   updateControls();
-  let warnings;
+  let warnings: string[] | undefined;
   try {
     await saveSource();
-    const channel = new Channel();
+    const channel = new Channel<string>();
     channel.onmessage = (chunk) => onLog?.(chunk);
-    warnings = await invoke('prepare_workspace', {
+    warnings = await invoke<string[]>('prepare_workspace', {
       profile: id,
       log: channel,
     });
@@ -1871,7 +2004,8 @@ const courseManager = createCourseManager({
     await invoke('open_course_vscode', { profile });
     await refreshCatalog();
   },
-  search: (refresh) => invoke('search_upstream', { refresh }),
+  search: (refresh) =>
+    invoke<UpstreamSearchResponse>('search_upstream', { refresh }),
   inspect: inspectCourse,
   select: async (id) => {
     try {

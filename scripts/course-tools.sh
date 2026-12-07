@@ -39,10 +39,10 @@ course_activate() {
     default_gems=$(gem env gempath) || return 1
     export GEM_PATH="$activated_dir/gems:$default_gems"
   fi
-  if [ -d "$activated_dir/opam/autocrafter/bin" ]; then
-    export PATH="$activated_dir/opam/autocrafter/bin:$PATH"
+  if [ -d "$activated_dir/opam/opencrafter/bin" ]; then
+    export PATH="$activated_dir/opam/opencrafter/bin:$PATH"
     export OPAMROOT="$activated_dir/opam"
-    export OPAMSWITCH=autocrafter
+    export OPAMSWITCH=opencrafter
   fi
   if [ -d "$activated_dir/.ghcup/bin" ]; then
     export PATH="$activated_dir/.ghcup/bin:$PATH"
